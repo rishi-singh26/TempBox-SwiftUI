@@ -38,7 +38,7 @@ class ByteConverterService {
             endingIndex = 4
         }
 
-        if (valueArr.count < endingIndex) {
+        if (valueArr.count <= endingIndex) {
             return value
         } else {
             if let withPrecision = Double(String(valueArr[...endingIndex])) {
