@@ -90,32 +90,47 @@ final class AddressService: AddressServiceProtocol {
 
     /// An address already in the library (active or archived) under the same id or email.
     private func existingAddress(id: String, email: String) -> Address? {
-        repository.fetchAll().first { $0.id == id || $0.address == email }
+        let lowered = email.lowercased()
+        return repository.fetchAll().first { $0.id == id || $0.address.lowercased() == lowered }
     }
 
+    /// Ids and emails of imports currently logging in. Checked and claimed synchronously on the main actor,
+    /// so two concurrent imports of the same address cannot both pass the duplicate check.
+    private var inFlightImportKeys: Set<String> = []
+
+    private func claimImport(id: String, email: String) -> [String]? {
+        guard existingAddress(id: id, email: email) == nil else { return nil }
+        let keys = ["id:\(id)", "email:\(email.lowercased())"]
+        guard inFlightImportKeys.isDisjoint(with: keys) else { return nil }
+        inFlightImportKeys.formUnion(keys)
+        return keys
+    }
+
+    private static let duplicateMessage = "This address already exists."
+
     func loginAndSave(v1Address: ExportVersionOneAddress) async -> (Bool, String) {
-        if existingAddress(id: v1Address.id, email: v1Address.authenticatedUser.account.address) != nil {
-            return (false, "This address already exists.")
+        let account = v1Address.authenticatedUser.account
+        guard let keys = claimImport(id: v1Address.id, email: account.address) else {
+            return (false, Self.duplicateMessage)
         }
-        let newAddress = Address(
-            id: v1Address.id,
-            name: v1Address.addressName,
-            address: v1Address.authenticatedUser.account.address,
-            quota: v1Address.authenticatedUser.account.quota,
-            used: v1Address.authenticatedUser.account.used,
-            createdAt: v1Address.authenticatedUser.account.createdAt.validateAndToDate() ?? Date.now,
-            updatedAt: v1Address.authenticatedUser.account.updatedAt.validateAndToDate() ?? Date.now,
-            token: v1Address.authenticatedUser.token,
-            password: v1Address.password
-        )
+        defer { inFlightImportKeys.subtract(keys) }
         do {
-            let tokenData = try await client.token(
-                address: v1Address.authenticatedUser.account.address,
+            let (accountData, token) = try await signIn(address: account.address, password: v1Address.password)
+            // The server's account id is authoritative; it may differ from the id in the file.
+            guard !repository.fetchAll().contains(where: { $0.id == accountData.id }) else {
+                return (false, Self.duplicateMessage)
+            }
+            repository.insert(Address(
+                id: accountData.id,
+                name: v1Address.addressName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : v1Address.addressName,
+                address: account.address,
+                quota: accountData.quota,
+                used: accountData.used,
+                createdAt: account.createdAt.validateAndToDate() ?? accountData.createdAt,
+                updatedAt: accountData.updatedAt,
+                token: token,
                 password: v1Address.password
-            )
-            newAddress.id = tokenData.id          // the server's account id is authoritative
-            newAddress.token = tokenData.token
-            repository.insert(newAddress)
+            ))
             repository.save()
             return (true, "Success")
         } catch {
@@ -124,23 +139,36 @@ final class AddressService: AddressServiceProtocol {
     }
 
     func loginAndSave(v2Address: ExportVersionTwoAddress) async -> (Bool, String) {
-        if existingAddress(id: v2Address.id, email: v2Address.email) != nil {
-            return (false, "This address already exists.")
+        guard let keys = claimImport(id: v2Address.id, email: v2Address.email) else {
+            return (false, Self.duplicateMessage)
         }
+        defer { inFlightImportKeys.subtract(keys) }
+        let trimmedName = v2Address.addressName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = trimmedName.isEmpty ? nil : v2Address.addressName
         let newAddress = Address(
             id: v2Address.id,
-            name: v2Address.addressName,
+            name: name,
             address: v2Address.email,
             quota: 0,
             used: 0,
-            isArchived: v2Address.archived == "Yes",
+            isArchived: v2Address.isArchived,
             createdAt: v2Address.createdAtDate,
             updatedAt: v2Address.createdAtDate,
             token: "",
             password: v2Address.password
         )
+        // Archived addresses are stored as they are. Their server account may have expired,
+        // and a login happens when the user restores them.
+        if v2Address.isArchived {
+            repository.insert(newAddress)
+            repository.save()
+            return (true, "Success")
+        }
         do {
             let (accountData, token) = try await signIn(address: v2Address.email, password: v2Address.password)
+            guard !repository.fetchAll().contains(where: { $0.id == accountData.id }) else {
+                return (false, Self.duplicateMessage)
+            }
             newAddress.id = accountData.id        // the server's account id is authoritative
             newAddress.token = token
             newAddress.quota = accountData.quota

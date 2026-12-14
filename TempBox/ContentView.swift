@@ -20,6 +20,10 @@ struct ContentView: View {
 
     /// Once data from Flutter has been migrated successfully to SwiftData, set this to true
     @AppStorage("didMigrateData") private var didMigrateData: Bool = false
+    /// Launches on which the legacy import failed for some addresses; after the limit the migration stops retrying.
+    @AppStorage("legacyMigrationAttempts") private var legacyMigrationAttempts: Int = 0
+    @State private var isMigratingLegacyData = false
+    static let maxMigrationAttempts = 3
 
     var body: some View {
         @Bindable var appStore = appStore
@@ -315,75 +319,67 @@ struct NewAddressBtn: View {
 // MARK: - Import data from old app version
 #if os(iOS)
 extension ContentView {
+    /// Imports the legacy export file once. The migration is only marked done when it can no longer help:
+    /// nothing to import, the file is unreadable, every address imported, or after `maxMigrationAttempts` launches.
+    /// A failed login (for example while offline) is retried on the next launch.
     private func handleDataImport() {
-        guard !didMigrateData else { return }
+        guard !didMigrateData, !isMigratingLegacyData else { return }
 
-        let fileName = "TempBoxExportMAJOR.txt"
-
+        let fileURL: URL
         do {
-            let fileManager = FileManager.default
-            let appSupportURL = try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-
-            let fileURL = appSupportURL.appendingPathComponent(fileName)
-
-            if fileManager.fileExists(atPath: fileURL.path) {
-                let data = try Data(contentsOf: fileURL)
-                if let content = String(data: data, encoding: .utf8) {
-                    let (v1Data, _, message) = ImportExportService.decodeDataForImport(from: content)
-                    print("Legacy import: \(message)")
-                    Task {
-                        await importAddresses(v1Data: v1Data) { _ in }
-                    }
-                } else {
-                    didMigrateData = true
-                    print("Unable to decode file contents.")
-                }
-            } else {
-                didMigrateData = true
-                print("File does not exist.")
-            }
-
+            fileURL = try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            ).appendingPathComponent("TempBoxExportMAJOR.txt")
         } catch {
+            print("Legacy import: \(error.localizedDescription)")
             didMigrateData = true
-            print("Error: \(error.localizedDescription)")
-        }
-    }
-
-    private func importAddresses(v1Data: ExportVersionOne?, completion: @escaping ([String: String]) -> Void) async {
-        let addresses = (v1Data?.addresses ?? []).filter { address in
-            addressStore.isAddressUnique(email: address.authenticatedUser.account.address).0
-        }
-        if addresses.isEmpty {
-            didMigrateData = true
-            completion([:])
             return
         }
 
-        var errorMap: [String: String] = [:]
-
-        await withTaskGroup(of: (String, String?)?.self) { group in
-            for address in addresses {
-                group.addTask {
-                    let (status, message) = await addressStore.loginAndSave(v1Address: address)
-                    return status ? nil : (address.id, message)
-                }
-            }
-
-            for await result in group {
-                if let (id, message) = result {
-                    errorMap[id] = message
-                }
-            }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            didMigrateData = true
+            return
+        }
+        guard let data = try? Data(contentsOf: fileURL), let content = String(data: data, encoding: .utf8) else {
+            print("Legacy import: unable to read the file.")
+            didMigrateData = true
+            return
+        }
+        let (v1Data, _, message) = ImportExportService.decodeDataForImport(from: content)
+        guard let v1Data else {
+            print("Legacy import: \(message)")
+            didMigrateData = true
+            return
         }
 
-        settingsViewModel.selectedV1Addresses.removeAll()
-        didMigrateData = true
-        completion(errorMap)
+        isMigratingLegacyData = true
+        Task {
+            let errors = await importAddresses(v1Data: v1Data)
+            legacyMigrationAttempts += 1
+            if errors.isEmpty || legacyMigrationAttempts >= Self.maxMigrationAttempts {
+                didMigrateData = true
+            }
+            if !errors.isEmpty { print("Legacy import: \(errors.count) address(es) failed: \(errors.values)") }
+            isMigratingLegacyData = false
+        }
+    }
+
+    /// Returns the failures keyed by address id. Addresses already in the library are not failures.
+    private func importAddresses(v1Data: ExportVersionOne) async -> [String: String] {
+        var errorMap: [String: String] = [:]
+        await withTaskGroup(of: (String, String?).self) { group in
+            for address in v1Data.addresses {
+                group.addTask {
+                    let (status, message) = await addressStore.loginAndSave(v1Address: address)
+                    let alreadyThere = message == "This address already exists."
+                    return (address.id, status || alreadyThere ? nil : message)
+                }
+            }
+            for await (id, message) in group {
+                if let message { errorMap[id] = message }
+            }
+        }
+        return errorMap
     }
 }
 #endif

@@ -63,7 +63,10 @@ struct ImportAddressesView: View {
                         ) { address in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(address.ifNameElseAddress)
+                                    HStack {
+                                        Text(address.ifNameElseAddress)
+                                        if address.isArchived { ArchivedBadge() }
+                                    }
                                     Text(address.ifNameThenAddress)
                                         .font(.caption.bold())
                                     if let safeErrMess = settingsViewModel.errorDict[address.id] {
@@ -122,7 +125,7 @@ struct ImportAddressesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
             isPresented: $settingsViewModel.isPickingFile,
-            allowedContentTypes: [.plainText, .json],
+            allowedContentTypes: [.plainText, .json, .commaSeparatedText],
             allowsMultipleSelection: false
         ) { result in
             settingsViewModel.importData(from: result)
@@ -161,7 +164,7 @@ struct ImportAddressesView: View {
         .navigationTitle("Import Addresses")
         .fileImporter(
             isPresented: $settingsViewModel.isPickingFile,
-            allowedContentTypes: [.plainText, .json],
+            allowedContentTypes: [.plainText, .json, .commaSeparatedText],
             allowsMultipleSelection: false
         ) { result in
             settingsViewModel.importData(from: result)
@@ -219,8 +222,11 @@ struct ImportAddressesView: View {
                         }))
                         .toggleStyle(.checkbox)
                         VStack(alignment: .leading) {
-                            Text(address.ifNameElseAddress)
-                                .font(.body)
+                            HStack {
+                                Text(address.ifNameElseAddress)
+                                    .font(.body)
+                                if address.isArchived { ArchivedBadge() }
+                            }
                             Text(address.ifNameThenAddress)
                                 .font(.caption)
                         }
@@ -257,67 +263,44 @@ struct ImportAddressesView: View {
     }
 #endif
     
+    /// Imports the selected addresses. The service decides about duplicates, so every failure is reported.
+    /// Addresses that failed stay selected so the user can retry them.
     private func importAddresses(completion: @escaping ([String: String]) -> Void) async {
         var errorMap: [String: String] = [:]
-        
+
         if settingsViewModel.importDataVersion == ExportVersionOne.staticVersion {
-            let addresses = settingsViewModel.selectedV1Addresses
-            if addresses.isEmpty {
-                completion([:])
-                return
-            }
-            
-            await withTaskGroup(of: (String, String?)?.self) { group in
-                for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.authenticatedUser.account.address) })
-                    
-                    if existingAddressIndex == nil { // dont allow duplicate address addition
-                        group.addTask {
-                            let (status, message) = await self.addressStore.loginAndSave(v1Address: address)
-                            return status ? nil : (address.id, message)
-                        }
+            let selected = settingsViewModel.selectedV1Addresses
+            guard !selected.isEmpty else { return completion([:]) }
+
+            await withTaskGroup(of: (String, String?).self) { group in
+                for address in selected {
+                    group.addTask {
+                        let (status, message) = await self.addressStore.loginAndSave(v1Address: address)
+                        return (address.id, status ? nil : message)
                     }
                 }
-
-                for await result in group {
-                    if let (id, message) = result {
-                        errorMap[id] = message
-                    }
+                for await (id, message) in group {
+                    if let message { errorMap[id] = message }
                 }
             }
-
-            settingsViewModel.selectedV1Addresses.removeAll()
-
-            completion(errorMap)
+            settingsViewModel.selectedV1Addresses = selected.filter { errorMap[$0.id] != nil }
         } else if settingsViewModel.importDataVersion == ExportVersionTwo.staticVersion {
-            let addresses = settingsViewModel.selectedV2Addresses
-            if addresses.isEmpty {
-                completion([:])
-                return
-            }
+            let selected = settingsViewModel.selectedV2Addresses
+            guard !selected.isEmpty else { return completion([:]) }
 
-            await withTaskGroup(of: (String, String?)?.self) { group in
-                for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.email) })
-
-                    if existingAddressIndex == nil { // dont allow duplicate address addition
-                        group.addTask {
-                            let (status, message) = await self.addressStore.loginAndSave(v2Address: address)
-                            return status ? nil : (address.id, message)
-                        }
+            await withTaskGroup(of: (String, String?).self) { group in
+                for address in selected {
+                    group.addTask {
+                        let (status, message) = await self.addressStore.loginAndSave(v2Address: address)
+                        return (address.id, status ? nil : message)
                     }
                 }
-                
-                for await result in group {
-                    if let (id, message) = result {
-                        errorMap[id] = message
-                    }
+                for await (id, message) in group {
+                    if let message { errorMap[id] = message }
                 }
             }
-            
-            settingsViewModel.selectedV2Addresses.removeAll()
-            
-            completion(errorMap)
+            settingsViewModel.selectedV2Addresses = selected.filter { errorMap[$0.id] != nil }
         }
+        completion(errorMap)
     }
 }

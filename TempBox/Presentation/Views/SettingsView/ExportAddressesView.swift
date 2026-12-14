@@ -13,7 +13,7 @@ struct ExportAddressesView: View {
         
     @State private var showExportAlert: Bool = false
     
-    @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
+    @Query(filter: #Predicate<Address> { !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
     private var addresses: [Address]
     
     var body: some View {
@@ -43,7 +43,10 @@ struct ExportAddressesView: View {
         List(addresses, id: \.self, selection: $settingsViewModel.selectedExportAddresses) { address in
             HStack {
                 VStack(alignment: .leading) {
-                    Text(address.ifNameElseAddress)
+                    HStack {
+                        Text(address.ifNameElseAddress)
+                        if address.isArchived { ArchivedBadge() }
+                    }
                     Text(address.ifNameThenAddress)
                         .font(.caption.bold())
                     if let safeErrMess = settingsViewModel.errorDict[address.id] {
@@ -153,8 +156,11 @@ struct ExportAddressesView: View {
                     }))
                     .toggleStyle(.checkbox)
                     VStack(alignment: .leading) {
-                        Text(address.ifNameElseAddress)
-                            .font(.body)
+                        HStack {
+                            Text(address.ifNameElseAddress)
+                                .font(.body)
+                            if address.isArchived { ArchivedBadge() }
+                        }
                         Text(address.ifNameThenAddress)
                             .font(.caption)
                     }
@@ -219,5 +225,17 @@ struct ExportAddressesView: View {
                     )
             }
         }
+    }
+}
+
+/// Small capsule tag that marks archived addresses in the import and export lists.
+struct ArchivedBadge: View {
+    var body: some View {
+        Text("Archived")
+            .font(.caption2.bold())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.orange.opacity(0.2)))
+            .foregroundStyle(.orange)
     }
 }
