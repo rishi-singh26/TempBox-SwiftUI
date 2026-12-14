@@ -1,51 +1,11 @@
 //
-//  Message.swift
-//  TempBox (macOS)
-//
-//  Created by Rishi Singh on 26/09/23.
+//  Attachment.swift
+//  TempBox
 //
 
 import Foundation
 
-struct APIMessage: Codable, Identifiable {
-    let id: String
-    let accountId: String
-    let msgid: String
-    let from: EmailAddress
-    let to: [EmailAddress]
-    let cc: [EmailAddress]?
-    let bcc: [EmailAddress]?
-    let subject: String
-    let intro: String?
-    let text: String?
-    let html: [String]?
-    let seen: Bool
-    let flagged: Bool?
-    let isDeleted: Bool
-    let verifications: MessageVerifications?
-    let retention: Bool?
-    let retentionDate: String?
-    let hasAttachments: Bool
-    let attachments: [Attachment]?
-    let size: Int
-    let downloadUrl: String
-    let sourceUrl: String
-    let createdAt: String
-    let updatedAt: String
-}
-
-extension APIMessage: Hashable {
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-}
-
-extension APIMessage: Equatable {
-    static func == (lhs: APIMessage, rhs: APIMessage) -> Bool {
-        lhs.id == rhs.id
-    }
-}
-
+/// Stored inside `Message` in schema versions up to V4.1. Changing its shape breaks migration.
 struct Attachment: Codable, Identifiable, Equatable, Hashable {
     let id: String
     let filename: String
@@ -55,11 +15,21 @@ struct Attachment: Codable, Identifiable, Equatable, Hashable {
     let related: Bool
     let size: Int
     let downloadUrl: String
-    
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
+    static func == (lhs: Attachment, rhs: Attachment) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+extension AttachmentInfo {
     var iconForAttachment: String {
         let contentType = contentType.lowercased()
         let filename = filename.lowercased()
-        
+
         if contentType.hasPrefix("image/") {
             return "photo"
         } else if contentType == "application/pdf" || filename.hasSuffix(".pdf") {
@@ -76,21 +46,13 @@ struct Attachment: Codable, Identifiable, Equatable, Hashable {
             return "doc"
         }
     }
-    
+
     var sizeString: String {
         var unit = SizeUnit.KB
         if size > 1024 {
             unit = SizeUnit.MB
         }
         return String(ByteConverterService(kiloBytes: Double(size)).toHumanReadable(unit: unit))
-    }
-    
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-    
-    static func == (lhs: Attachment, rhs: Attachment) -> Bool {
-        lhs.id == rhs.id
     }
 }
 
@@ -125,26 +87,4 @@ struct AttachmentDownload {
     func cleanupTemporaryFile() {
         try? FileManager.default.removeItem(at: fileURL)
     }
-}
-
-struct EmailAddress: Codable {
-    let name: String?
-    let address: String
-}
-
-struct MessageVerifications: Codable {
-    struct TLS: Codable {
-        let name: String
-        let standardName: String
-        let version: String
-    }
-    
-    let tls: TLS
-    let spf: Bool
-    let dkim: Bool
-}
-
-
-struct MarkAsReadResponse: Codable {
-    let seen: Bool
 }

@@ -30,10 +30,10 @@ struct MessageInfoView: View {
     private func IOSView(_ accentColor: Color) -> some View {
         NavigationView {
             List {
-                Text("Sender Name: \(message.fromName ?? "")")
-                Text("Sender Email: \(message.fromAddress)")
+                Text("Sender Name: \(message.senderName)")
+                Text("Sender Email: \(message.senderAddress)")
                 Button("Copy Sender Email") {
-                    message.fromAddress.copyToClipboard()
+                    message.senderAddress.copyToClipboard()
                 }
                 Text("Received At: \(message.createdAtFormatted)")
             }
@@ -59,12 +59,12 @@ struct MessageInfoView: View {
                 .padding([.horizontal, .top])
             
             MacCustomSection {
-                Text("Sender Name: \(message.fromName ?? "")")
+                Text("Sender Name: \(message.senderName)")
                 Divider()
-                Text("Sender Email: \(message.fromAddress)")
+                Text("Sender Email: \(message.senderAddress)")
                 Divider()
                 Button("Copy Sender Email") {
-                    message.fromAddress.copyToClipboard()
+                    message.senderAddress.copyToClipboard()
                 }
                 Divider()
                 Text("Received At: \(message.createdAtFormatted)")

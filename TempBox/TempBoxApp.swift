@@ -13,6 +13,7 @@ struct TempBoxApp: App {
     var sharedModelContainer: ModelContainer
 
     @Environment(\.openWindow) var openWindow
+    @Environment(\.scenePhase) private var scenePhase
 
     // Migrated to @Observable → @State
     @State private var addressStore: AddressStore
@@ -31,12 +32,9 @@ struct TempBoxApp: App {
     init() {
         let container: ModelContainer
         do {
-            let schema = Schema([
-                Address.self,
-                Folder.self,
-            ])
-            let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-            container = try ModelContainer(for: schema, migrationPlan: AddressMigrationPlan.self, configurations: [modelConfiguration])
+            // Unit tests are hosted in the app: never let them open or migrate the user's store.
+            let isUnitTesting = NSClassFromString("XCTestCase") != nil
+            container = try PersistenceController.makeContainer(inMemory: isUnitTesting)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -46,14 +44,13 @@ struct TempBoxApp: App {
         // Build the dependency graph
         let monitor = NetworkMonitor()
         _networkMonitor = StateObject(wrappedValue: monitor)
-        let ctx = container.mainContext
-        let networkService = MailTMNetworkService()
-        let addressRepo = AddressRepository(modelContext: ctx)
-        let messageRepo = MessageRepository(modelContext: ctx)
-        let addressService = AddressService(repository: addressRepo, networkService: networkService)
-        let messageService = MessageService(repository: messageRepo, networkService: networkService)
+        let environment = AppEnvironment(container: container)
+        let addressRepo = AddressRepository(modelContext: container.mainContext)
+        let addressService = AddressService(repository: addressRepo, client: environment.client,
+                                            credentials: environment.credentials, writer: environment.writer)
 
-        _addressStore = State(initialValue: AddressStore(addressService: addressService, messageService: messageService, networkMonitor: monitor))
+        _addressStore = State(initialValue: AddressStore(environment: environment, addressService: addressService,
+                                                         networkMonitor: monitor))
     }
 
     var body: some Scene {
@@ -74,6 +71,9 @@ struct TempBoxApp: App {
                 .environmentObject(remoteDataManager)
         }
         .modelContainer(sharedModelContainer)
+        .onChange(of: scenePhase) { _, phase in
+            Task { await addressStore.scenePhaseChanged(phase) }
+        }
 #if os(macOS)
         .commands {
             SidebarCommands()
@@ -108,6 +108,9 @@ struct TempBoxApp: App {
 
 struct RootView: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(AddressStore.self) private var addressStore
+    @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted })
+    private var activeAddresses: [Address]
     @Environment(AppStore.self) private var appStore
     @EnvironmentObject private var iapManager: IAPManager
     @EnvironmentObject private var remoteDataManager: RemoteDataManager
@@ -117,5 +120,10 @@ struct RootView: View {
             .accentColor(appStore.accentColor(colorScheme: colorScheme))
             .onAppear(perform: iapManager.initialize)
             .onAppear(perform: remoteDataManager.getRemoteData)
+            .task { await addressStore.start() }
+            // Covers addresses added, archived or deleted here or through iCloud.
+            .onChange(of: Set(activeAddresses.map(\.id))) {
+                Task { await addressStore.reconcile() }
+            }
     }
 }

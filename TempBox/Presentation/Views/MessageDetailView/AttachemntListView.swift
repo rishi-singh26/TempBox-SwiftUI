@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct AttachemntListView: View {
     @Environment(AddressStore.self) private var addressStore
@@ -14,31 +15,30 @@ struct AttachemntListView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
 
-    var address: Address
     var message: Message
+    @Query private var bodies: [MessageBody]
+
+    init(message: Message) {
+        self.message = message
+        let id = message.remoteId
+        _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
+    }
+
     var body: some View {
         @Bindable var mdController = mdController
         let accentColor = appStore.accentColor(colorScheme: colorScheme)
         Group {
-            if let selectedMessage = addressStore.selectedMessage,
-               selectedMessage.html != nil,
-               selectedMessage.id == message.id,
-               let token = address.token {
+            if let attachments = bodies.first?.attachments, !attachments.isEmpty {
+                Group {
 #if os(iOS)
-                IOSView(message: selectedMessage)
-                    .onAppear {
-                        Task {
-                            await mdController.downloadAttachments(selectedMessage, token: token)
-                        }
-                    }
+                    IOSView(attachments: attachments)
 #elseif os(macOS)
-                MacOSView(message: selectedMessage)
-                    .onAppear {
-                        Task {
-                            await mdController.downloadAttachments(selectedMessage, token: token)
-                        }
-                    }
+                    MacOSView(attachments: attachments)
 #endif
+                }
+                .task {
+                    await mdController.downloadAttachments(attachments, of: message, using: addressStore)
+                }
             } else {
                 List {
                     Text("No Attachment Available")
@@ -63,7 +63,7 @@ struct AttachemntListView: View {
 struct MacOSView: View {
     @Environment(MessageDetailViewModel.self) private var mdController
     
-    var message: Message
+    var attachments: [AttachmentInfo]
 
     var body: some View {
         @Bindable var mdController = mdController
@@ -76,7 +76,7 @@ struct MacOSView: View {
             }
         )
         NavigationSplitView {
-            List(message.safeAttachments, selection: selectionBinding) { attachment in
+            List(attachments, selection: selectionBinding) { attachment in
                 NavigationLink(value: attachment) {
                     AttachmentTileMacOS(attachment: attachment)
                 }
@@ -118,7 +118,7 @@ struct MacOSView: View {
 struct AttachmentTileMacOS: View {
     @Environment(MessageDetailViewModel.self) private var mdController
 
-    var attachment: Attachment
+    var attachment: AttachmentInfo
 
     var body: some View {
         @Bindable var mdController = mdController
@@ -169,11 +169,11 @@ struct AttachmentTileMacOS: View {
 struct IOSView: View {
     @Environment(MessageDetailViewModel.self) private var mdController
     
-    var message: Message
+    var attachments: [AttachmentInfo]
     
     var body: some View {
         NavigationView {
-            List(message.attachments ?? []) { attachment in
+            List(attachments) { attachment in
                 NavigationLink {
                     if let downloadedAtchmnt = mdController.downloadedAttachments[attachment.id] {
                         PreviewView(attachment: downloadedAtchmnt)
@@ -192,7 +192,7 @@ struct IOSView: View {
 struct AttachmentTileIOS: View {
     @Environment(MessageDetailViewModel.self) private var mdController
     
-    var attachment: Attachment
+    var attachment: AttachmentInfo
     
     var body: some View {
         HStack {

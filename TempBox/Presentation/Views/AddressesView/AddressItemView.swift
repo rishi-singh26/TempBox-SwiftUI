@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct AddressItemView: View {
     let address: Address
@@ -15,16 +16,25 @@ struct AddressItemView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    /// Holds the unread count, so the row never loads messages.
+    @Query private var mailboxStates: [MailboxState]
+
+    init(address: Address) {
+        self.address = address
+        let id = address.id
+        _mailboxStates = Query(filter: #Predicate<MailboxState> { $0.addressId == id })
+    }
+
     private var isMessagesFetching: Bool {
-        addressStore.messageStore[address.id]?.isFetching ?? false
+        addressStore.isFetching(address.id)
     }
 
     private var isMessagesFetchingFailed: Bool {
-        addressStore.messageStore[address.id]?.error != nil
+        addressStore.fetchFailed(address.id)
     }
 
     private var unreadMessagesCount: Int {
-        (address.messages ?? []).filter { !$0.seen }.count
+        mailboxStates.first?.unreadCount ?? 0
     }
 
     var body: some View {

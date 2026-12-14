@@ -37,15 +37,8 @@ class AddAddressViewModel {
     }
 
     // MARK: - Domain variables
-    var domains = [Domain]()
-    var selectedDomain: Domain = Domain(
-        id: "",
-        domain: "",
-        isActive: false,
-        isPrivate: false,
-        createdAt: Date.now.ISO8601Format(),
-        updatedAt: Date.now.ISO8601Format()
-    )
+    var domains = [DomainDTO]()
+    var selectedDomain = DomainDTO(id: "", domain: "", isActive: false, isPrivate: false)
 
     // MARK: - Error Alert variables
     var errorMessage = ""
@@ -83,10 +76,9 @@ class AddAddressViewModel {
         selectedAuthMode == .create ? "Create" : "Login"
     }
 
-    func loadDomains() async {
+    func loadDomains(using store: AddressStore) async {
         do {
-            let domainResponse = try await MailTMNetworkService.shared.fetchDomains()
-            domains = domainResponse
+            domains = try await store.fetchDomains()
             if !domains.isEmpty {
                 self.selectedDomain = domains[0]
             }

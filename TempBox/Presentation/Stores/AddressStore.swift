@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 import Combine
 
 @Observable
@@ -14,19 +15,21 @@ final class AddressStore {
     // MARK: - Navigation state
     var selectedAddress: Address? {
         willSet { selectedMessage = nil }
+        didSet {
+            guard let id = selectedAddress?.id, id != KUnifiedInboxId else { return }
+            Task { await environment.realtime.prioritize(id) }
+        }
     }
     var selectedMessage: Message? {
         didSet {
-            if let msg = selectedMessage, !msg.seen {
-                Task { await messageService.updateSeenStatus(msg) }
+            if let msg = selectedMessage, !msg.isSeen {
+                Task { await setSeen(true, message: msg) }
             }
         }
     }
     var showUnifiedInbox: Bool = false
 
     // MARK: - Fetch state
-    var isLoading: Bool = false
-    var messageStore: [String: MessageStore] = [:]
     var loadingCompleteMessage: Bool = false
 
     // MARK: - Error / notification
@@ -34,99 +37,129 @@ final class AddressStore {
     var showError: Bool = false
 
     // MARK: - Private
-    private var addresses: [Address] = []
+    private let environment: AppEnvironment
     private let addressService: any AddressServiceProtocol
-    private let messageService: any MessageServiceProtocol
     private let networkMonitor: NetworkMonitor
     private var cancellables = Set<AnyCancellable>()
+    private var bootstrapTask: Task<Void, Never>?
+    private var isSceneActive = true
 
     // MARK: - Init
 
-    init(addressService: any AddressServiceProtocol, messageService: any MessageServiceProtocol, networkMonitor: NetworkMonitor) {
+    init(environment: AppEnvironment, addressService: any AddressServiceProtocol, networkMonitor: NetworkMonitor) {
+        self.environment = environment
         self.addressService = addressService
-        self.messageService = messageService
         self.networkMonitor = networkMonitor
-        Task { await fetchAddresses() }
         networkMonitor.$isConnected
             .dropFirst()
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] isConnected in
-                guard isConnected == true else { return }
-                Task { await self?.fetchAddresses() }
+            .sink { [weak self] _ in
+                Task { await self?.updateRealtime() }
             }
             .store(in: &cancellables)
     }
 
-    // MARK: - Address Fetch
+    // MARK: - Lifecycle
+
+    /// Call once the UI is up. Safe to call again.
+    func start() async {
+        if bootstrapTask == nil {
+            bootstrapTask = Task { await environment.bootstrap() }
+        }
+        await updateRealtime()
+    }
+
+    func scenePhaseChanged(_ phase: ScenePhase) async {
+        guard phase != .inactive else { return }
+        isSceneActive = phase == .active
+        await updateRealtime()
+    }
+
+    /// Call when the set of active addresses changes.
+    func reconcile() async {
+        await bootstrapTask?.value
+        await environment.reconcile()
+    }
+
+    private func updateRealtime() async {
+        guard let bootstrapTask else { return }
+        await bootstrapTask.value
+        if isSceneActive && networkMonitor.isConnected != false {
+            await environment.startRealtime()
+        } else {
+            await environment.stopRealtime()
+        }
+    }
+
+    // MARK: - Refresh
 
     func fetchAddresses() async {
-        guard networkMonitor.isConnected == true else { return }
-        isLoading = true
-        addresses = addressService.fetchAll()
-        await fetchMessagesForAllAddresses()
-        isLoading = false
+        guard networkMonitor.isConnected != false else { return }
+        await environment.reconcile()
+        await environment.sync.syncAll(environment.liveAccountIds())
     }
-
-    private func fetchMessagesForAllAddresses() async {
-        await withTaskGroup(of: Void.self) { group in
-            for address in addresses where !address.isArchived {
-                guard let token = address.token, !token.isEmpty else { continue }
-                _ = token // suppress unused warning
-                group.addTask { await self.fetchMessages(for: address) }
-            }
-        }
-    }
-
-    // MARK: - Message Fetch
 
     func fetchMessages(for address: Address) async {
-        guard networkMonitor.isConnected == true else { return }
-        guard let token = address.token, !token.isEmpty else { return }
-        _ = token
-        updateMessageStore(for: address, store: MessageStore(isFetching: true, error: nil))
-        do {
-            try await messageService.fetchMessages(for: address)
-            updateMessageStore(for: address, store: MessageStore(isFetching: false, error: nil))
-        } catch {
-            updateMessageStore(for: address, store: MessageStore(isFetching: false, error: error.localizedDescription))
-        }
+        guard networkMonitor.isConnected != false else { return }
+        await environment.sync.sync(address.id)
     }
 
-    func fetchMessages(for addressId: String) async {
-        if let address = addresses.first(where: { $0.id == addressId }) {
-            await fetchMessages(for: address)
-        }
+    func isFetching(_ addressId: String) -> Bool {
+        environment.status.sync[addressId] == .syncing
     }
 
+    func fetchFailed(_ addressId: String) -> Bool {
+        if case .failed = environment.status.sync[addressId] { return true }
+        return false
+    }
+
+    /// Downloads the body of a message unless it is already stored.
     func fetchCompleteMessage(of message: Message) async {
+        guard !message.isRemovedFromRemote else { return }
         loadingCompleteMessage = true
         defer { loadingCompleteMessage = false }
-        await messageService.fetchCompleteMessage(of: message)
+        do {
+            try await environment.sync.ensureBody(remoteId: message.remoteId, accountId: message.addressId)
+        } catch {
+            print("AddressStore.fetchCompleteMessage error: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Server accounts
+
+    func fetchDomains() async throws -> [DomainDTO] {
+        try await addressService.fetchDomains()
+    }
+
+    func signIn(address: String, password: String) async throws -> (AccountDTO, String) {
+        try await addressService.signIn(address: address, password: password)
+    }
+
+    func register(address: String, password: String) async throws -> (AccountDTO, String) {
+        try await addressService.register(address: address, password: password)
+    }
+
+    func registerRandom() async throws -> (AccountDTO, String, password: String) {
+        try await addressService.registerRandom()
     }
 
     // MARK: - Address Mutations
 
-    func addAddress(account: Account, token: String, password: String, name: String, folder: Folder?) async {
+    func addAddress(account: AccountDTO, token: String, password: String, name: String, folder: Folder?) async {
         await addressService.addAddress(account: account, token: token, password: password, name: name, folder: folder)
-        // await fetchAddresses()
     }
 
     func loginAndSave(v1Address: ExportVersionOneAddress) async -> (Bool, String) {
-        let result = await addressService.loginAndSave(v1Address: v1Address)
-        // if result.0 { await fetchAddresses() }
-        return result
+        await addressService.loginAndSave(v1Address: v1Address)
     }
 
     func loginAndSave(v2Address: ExportVersionTwoAddress) async -> (Bool, String) {
-        let result = await addressService.loginAndSave(v2Address: v2Address)
-        // if result.0 { await fetchAddresses() }
-        return result
+        await addressService.loginAndSave(v2Address: v2Address)
     }
 
     func loginAndRestore(_ address: Address) async -> (Bool, String) {
-        let result = await addressService.loginAndRestore(address)
-        // if result.0 { await fetchAddresses() }
-        return result
+        await addressService.loginAndRestore(address)
     }
 
     func updateAddress(_ address: Address) {
@@ -135,38 +168,70 @@ final class AddressStore {
 
     func deleteAddress(_ address: Address) async {
         addressService.deleteAddress(address)
-        // await fetchAddresses()
     }
 
     func deleteAddressFromServer(_ address: Address) async {
+        clearSelectedMessage(ofAddress: address.id)
         await addressService.deleteAddressFromServer(address)
-        // await fetchAddresses()
     }
 
     func permanentlyDelete(_ address: Address) async {
+        clearSelectedMessage(ofAddress: address.id)
         addressService.permanentlyDelete(address)
-        // await fetchAddresses()
     }
 
     func toggleArchiveStatus(_ address: Address) async {
         await addressService.toggleArchiveStatus(address)
-        // await fetchAddresses()
+    }
+
+    /// Its cached messages are about to be removed; a view must not keep holding one.
+    private func clearSelectedMessage(ofAddress id: String) {
+        if selectedMessage?.addressId == id { selectedMessage = nil }
     }
 
     // MARK: - Message Mutations
 
     func deleteMessage(message: Message) async {
-        await messageService.deleteMessage(message)
+        let (id, accountId, removed) = (message.remoteId, message.addressId, message.isRemovedFromRemote)
+        if selectedMessage?.remoteId == id { selectedMessage = nil }
+        await environment.actions.delete(remoteId: id, accountId: accountId, removedFromRemote: removed)
     }
 
+    /// Toggles read/unread.
     func updateMessageSeenStatus(messageData: Message) async {
-        await messageService.updateSeenStatus(messageData)
+        await setSeen(!messageData.isSeen, message: messageData)
+    }
+
+    private func setSeen(_ seen: Bool, message: Message) async {
+        await environment.actions.setSeen(seen, remoteId: message.remoteId, accountId: message.addressId,
+                                          removedFromRemote: message.isRemovedFromRemote)
     }
 
     // MARK: - Downloads
 
-    func downloadMessageResource(message: Message, address: Address) async -> Data? {
-        await messageService.downloadMessageResource(message: message, address: address)
+    /// The raw .eml source.
+    func downloadMessageResource(message: Message) async -> Data? {
+        let path = message.body?.downloadPath ?? ""
+        do {
+            return try await environment.client.download(
+                path: path.isEmpty ? "/messages/\(message.remoteId)/download" : path,
+                accountId: message.addressId)
+        } catch {
+            print("AddressStore.downloadMessageResource error: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Downloads an attachment into the temporary directory.
+    func downloadAttachment(_ attachment: AttachmentInfo, messageId: String, accountId: String) async throws -> AttachmentDownload {
+        let data = try await environment.client.download(path: attachment.downloadPath, accountId: accountId)
+        // The file name comes from the sender: never let it choose a directory.
+        let name = (attachment.filename as NSString).lastPathComponent
+        let fileURL = URL.temporaryDirectory.appending(path: name.isEmpty || name == ".." ? attachment.id : name)
+        try data.write(to: fileURL)
+        return AttachmentDownload(fileURL: fileURL, fileData: data, filename: attachment.filename,
+                                  contentType: attachment.contentType, messageId: messageId,
+                                  attachmentId: attachment.id)
     }
 
     // MARK: - Helpers
@@ -175,14 +240,14 @@ final class AddressStore {
         addressService.isAddressUnique(email: email)
     }
 
-    func updateMessageStore(for address: Address, store: MessageStore) {
-        messageStore[address.id] = store
-    }
-
     func updateMessageSelection(message: Message?) async {
-        if let msg = message, let addr = msg.address {
-            selectedAddress = addr
-            selectedMessage = msg
+        guard let message else { return }
+        let id = message.addressId
+        var descriptor = FetchDescriptor<Address>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        if let address = try? environment.container.mainContext.fetch(descriptor).first {
+            selectedAddress = address
+            selectedMessage = message
         }
     }
 

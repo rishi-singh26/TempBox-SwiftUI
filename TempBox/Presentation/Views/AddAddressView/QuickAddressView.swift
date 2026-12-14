@@ -15,7 +15,7 @@ struct QuickAddressView: View {
     
     @State private var isLoading: Bool = true
     @State private var quickAddressesFolder: Folder?
-    @State private var account: Account?
+    @State private var account: AccountDTO?
     @State private var password: String?
     @State private var isPasswordBlurred: Bool = true
     
@@ -107,12 +107,11 @@ struct QuickAddressView: View {
         defer { isLoading = false }
         
         do {
-            let (account, password) = try await MailTMNetworkService.shared.generateRandomAccount()
-            let tokenData = try await MailTMNetworkService.shared.authenticate(address: account.address, password: password)
+            let (account, token, password) = try await addressStore.registerRandom()
             
             await addressStore.addAddress(
                 account: account,
-                token: tokenData.token,
+                token: token,
                 password: password,
                 name: "",
                 folder: quickAddressesFolder

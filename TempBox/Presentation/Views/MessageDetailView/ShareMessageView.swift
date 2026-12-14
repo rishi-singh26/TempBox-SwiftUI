@@ -191,12 +191,12 @@ struct ShareMessageView: View {
     
     private func getMessageData() {
         Task {
-            if let message = addressStore.selectedMessage, let address = addressStore.selectedAddress {
+            if let message = addressStore.selectedMessage {
                 messageDetailController.isLoadingMessageData = true
                 defer { messageDetailController.isLoadingMessageData = false }
 
                 do {
-                    if let safeData: Data = await addressStore.downloadMessageResource(message: message, address: address) {
+                    if let safeData: Data = await addressStore.downloadMessageResource(message: message) {
                         messageDetailController.messageEMLData = safeData
 
                         let fileUrl = URL.temporaryDirectory.appending(path: getFileNameFrom(ext: ".eml"))

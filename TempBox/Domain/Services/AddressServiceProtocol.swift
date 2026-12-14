@@ -9,12 +9,19 @@ import Foundation
 
 @MainActor
 protocol AddressServiceProtocol {
+    func fetchDomains() async throws -> [DomainDTO]
+    /// Logs in and returns the account with its token.
+    func signIn(address: String, password: String) async throws -> (AccountDTO, String)
+    /// Creates the account on the server, then logs in.
+    func register(address: String, password: String) async throws -> (AccountDTO, String)
+    /// Registers a random address on the first public domain.
+    func registerRandom() async throws -> (AccountDTO, String, password: String)
     /// Returns all non-deleted addresses from local storage.
     func fetchAll() -> [Address]
     /// Checks whether the given email is unique. Returns (isUnique, isArchived).
     func isAddressUnique(email: String) -> (Bool, Bool)
     /// Creates and saves a new address from a freshly authenticated account.
-    func addAddress(account: Account, token: String, password: String, name: String, folder: Folder?) async
+    func addAddress(account: AccountDTO, token: String, password: String, name: String, folder: Folder?) async
     /// Authenticates and saves an address imported from a V1 export file.
     func loginAndSave(v1Address: ExportVersionOneAddress) async -> (Bool, String)
     /// Authenticates and saves an address imported from a V2 export file.
