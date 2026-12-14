@@ -19,7 +19,15 @@ struct MessageDetailWebView: View {
         WebView(html: processedHTML, appearance: emailColorScheme, controller: webViewController)
     }
     
+    /// Emails are untrusted: no remote loads (images, fonts, frames), which also stops tracking pixels.
+    private static let contentSecurityPolicy =
+        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">"#
+
     private var processedHTML: String {
+        Self.contentSecurityPolicy + buildHTML()
+    }
+
+    private func buildHTML() -> String {
         let headerHTML = messageHeaderHTML()
         
         // Dont override styles set with the email
@@ -109,12 +117,14 @@ struct MessageDetailWebView: View {
         let subHeader: String
         
         if !message.senderName.isEmpty {
-            header = message.senderName
-            subHeader = message.senderAddress
+            header = message.senderName.htmlEscaped
+            subHeader = message.senderAddress.htmlEscaped
         } else {
-            header = message.senderAddress
+            header = message.senderAddress.htmlEscaped
             subHeader = ""
         }
+        let initials = (message.senderName.isEmpty ? message.senderAddress : message.senderName)
+            .getInitials().htmlEscaped
         
         let backgroundColor = emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"
         let textColor = emailColorScheme == .dark ? "#ffffff" : "#000000"
@@ -151,7 +161,7 @@ struct MessageDetailWebView: View {
                 margin-right: 8px;
                 font-weight: bold;
             ">
-                \(header.getInitials())
+                \(initials)
             </div>
             
             <div style="display: flex; flex-direction: column;">
@@ -176,7 +186,7 @@ struct MessageDetailWebView: View {
             padding: 0 10px !important;
             padding:5px;
             font-family: -apple-system, BlinkMacSystemFont, sans-serif;">
-            \(message.subject)
+            \(message.subject.htmlEscaped)
         </h3>
         """
     }

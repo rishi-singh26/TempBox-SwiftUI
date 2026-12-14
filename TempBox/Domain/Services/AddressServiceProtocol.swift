@@ -32,8 +32,9 @@ protocol AddressServiceProtocol {
     func updateAddress(_ address: Address)
     /// Soft-deletes an address (sets isDeleted = true).
     func deleteAddress(_ address: Address)
-    /// Attempts to delete the account on the server, then hard-deletes locally.
-    func deleteAddressFromServer(_ address: Address) async
+    /// Deletes the account on the server, then hard-deletes locally.
+    /// Returns an error message and keeps the address if the server could not be reached.
+    func deleteAddressFromServer(_ address: Address) async -> String?
     /// Hard-deletes an address from local storage.
     func permanentlyDelete(_ address: Address)
     /// Toggles the archived status of an address and removes it from any folder.

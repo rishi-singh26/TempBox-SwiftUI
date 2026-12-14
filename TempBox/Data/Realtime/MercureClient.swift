@@ -43,7 +43,9 @@ struct MercureClient: Sendable {
 
     /// A finite stream: it ends (or throws) when the connection drops.
     /// Reconnection policy lives in RealtimeCoordinator, not here.
-    func events(accountId: String, token: String, lastEventId: String?) -> AsyncThrowingStream<SSEEvent, Error> {
+    /// `onOpen` is called once the hub has accepted the connection.
+    func events(accountId: String, token: String, lastEventId: String?,
+                onOpen: (@Sendable () -> Void)? = nil) -> AsyncThrowingStream<SSEEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -60,6 +62,7 @@ struct MercureClient: Sendable {
                         throw http.statusCode == 401 ? MercureError.unauthorized : MercureError.http(http.statusCode)
                     }
 
+                    onOpen?()
                     var parser = SSEParser()
                     for try await byte in bytes {
                         if let event = parser.consume(byte) { continuation.yield(event) }

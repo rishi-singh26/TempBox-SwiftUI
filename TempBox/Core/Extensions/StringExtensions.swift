@@ -65,7 +65,8 @@ extension String {
         }
         
         // Add random characters from the selected pool until the password reaches the desired length
-        for _ in password.count..<length {
+        // A length below the number of required character classes is raised to fit them.
+        for _ in 0..<Swift.max(0, length - password.count) {
             password += String(characterPool.randomElement()!)
         }
         
@@ -73,6 +74,22 @@ extension String {
         return String(password.shuffled())
     }
     
+    /// Escapes the characters that are significant in HTML text and attribute values.
+    var htmlEscaped: String {
+        var out = ""
+        for ch in self {
+            switch ch {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            case "\"": out += "&quot;"
+            case "'": out += "&#39;"
+            default: out.append(ch)
+            }
+        }
+        return out
+    }
+
     func getInitials() -> String {
         let formatter = PersonNameComponentsFormatter()
         if let components = formatter.personNameComponents(from: self) {

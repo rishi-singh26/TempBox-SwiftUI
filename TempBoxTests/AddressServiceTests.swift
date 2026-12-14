@@ -214,10 +214,18 @@ final class AddressServiceTests: XCTestCase {
         XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-del" })
     }
 
-    func testDeleteAddressFromServer_serverError_stillDeletesLocally() async {
+    func testDeleteAddressFromServer_serverError_keepsAddressAndReturnsError() async {
         server.statusOverride = { _, _ in 500 }
-        await sut.deleteAddressFromServer(makeAddress(id: "srv-err", token: "tok"))
-        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-err" })
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "srv-err", token: "tok"))
+        XCTAssertNotNil(error)
+        XCTAssertFalse(repo.deletedAddresses.contains { $0.id == "srv-err" })
+    }
+
+    func testDeleteAddressFromServer_notFound_deletesLocally() async {
+        server.statusOverride = { _, _ in 404 }
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "srv-404", token: "tok"))
+        XCTAssertNil(error)
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-404" })
     }
 
     func testDeleteAddressFromServer_noToken_skipsNetwork() async {

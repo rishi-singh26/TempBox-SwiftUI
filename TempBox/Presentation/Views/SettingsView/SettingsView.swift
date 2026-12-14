@@ -222,14 +222,14 @@ struct SettingsView: View {
             return
         }
 
-        await withTaskGroup { group in
-            for address in settingsViewModel.selectedArchivedAddresses {
-                group.addTask {
-                    await self.addressStore.deleteAddressFromServer(address)
-                }
-            }
+        var failures = 0
+        for address in settingsViewModel.selectedArchivedAddresses {
+            if await addressStore.deleteAddressFromServer(address) != nil { failures += 1 }
         }
 
         settingsViewModel.selectedArchivedAddresses.removeAll()
+        if failures > 0 {
+            settingsViewModel.showAlert(with: "\(failures) address(es) could not be deleted from the server and were kept. Try again later.")
+        }
     }
 }

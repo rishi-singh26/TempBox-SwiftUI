@@ -42,7 +42,7 @@ struct MessagesView: View {
         .searchable(text: $controller.searchText)
 #if os(iOS)
         .refreshable {
-            Task { await addressStore.fetchMessages(for: address) }
+            await addressStore.fetchMessages(for: address)
         }
         .toolbar(content: {
             if !addressStore.showUnifiedInbox {

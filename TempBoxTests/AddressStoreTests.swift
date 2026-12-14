@@ -110,9 +110,25 @@ final class AddressStoreTests: XCTestCase {
         let attachment = AttachmentInfo(id: "at1", filename: "../../escape.txt", contentType: "text/plain",
                                         size: 1, downloadPath: "/messages/m1/attachment/at1")
         let download = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
-        XCTAssertEqual(download.fileURL.deletingLastPathComponent().standardizedFileURL,
+        // Stays inside its own folder directly under the temp directory.
+        let folder = download.fileURL.deletingLastPathComponent()
+        XCTAssertEqual(folder.deletingLastPathComponent().standardizedFileURL,
                        URL.temporaryDirectory.standardizedFileURL)
+        XCTAssertEqual(download.fileURL.lastPathComponent, "escape.txt")
         download.cleanupTemporaryFile()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testDownloadAttachment_sameFileNameDoesNotCollide() async throws {
+        let sut = makeSUT()
+        try await addAccount("acct")
+        let attachment = AttachmentInfo(id: "at1", filename: "a.txt", contentType: "text/plain",
+                                        size: 1, downloadPath: "/messages/m1/attachment/at1")
+        let first = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
+        let second = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
+        XCTAssertNotEqual(first.fileURL, second.fileURL)
+        first.cleanupTemporaryFile()
+        second.cleanupTemporaryFile()
     }
 
     // MARK: - addAddress

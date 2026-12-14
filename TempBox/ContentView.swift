@@ -334,9 +334,8 @@ extension ContentView {
             if fileManager.fileExists(atPath: fileURL.path) {
                 let data = try Data(contentsOf: fileURL)
                 if let content = String(data: data, encoding: .utf8) {
-                    print(content)
                     let (v1Data, _, message) = ImportExportService.decodeDataForImport(from: content)
-                    print(v1Data ?? "Version one data not available", message)
+                    print("Legacy import: \(message)")
                     Task {
                         await importAddresses(v1Data: v1Data) { _ in }
                     }

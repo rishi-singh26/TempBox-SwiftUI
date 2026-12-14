@@ -51,7 +51,7 @@ actor MailboxWriter {
         guard !items.isEmpty else { return UpsertResult() }
         let ids = items.map(\.id)
         let existing = try fetchMessages(remoteIds: ids)
-        var byId = Dictionary(uniqueKeysWithValues: existing.map { ($0.remoteId, $0) })
+        var byId = Dictionary(existing.map { ($0.remoteId, $0) }, uniquingKeysWith: { first, _ in first })
 
         var result = UpsertResult()
         for dto in items {
@@ -135,6 +135,12 @@ actor MailboxWriter {
         guard let msg = try fetchMessages(remoteIds: [remoteId]).first else { return nil }
         let snapshot = MessageSummaryDTO(msg)
         let addressId = msg.addressId
+        // The server total drops too; keep the cursor in step so the next sync doesn't
+        // mistake this for a deletion made elsewhere and run a full sync.
+        if !msg.isRemovedFromRemote {
+            let state = try state(for: addressId)
+            if state.remoteTotal > 0 { state.remoteTotal -= 1 }
+        }
         modelContext.delete(msg)
         try modelContext.save()
         try recomputeCounters(addressId: addressId)

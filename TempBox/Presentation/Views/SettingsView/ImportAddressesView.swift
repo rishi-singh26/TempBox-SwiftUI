@@ -12,7 +12,7 @@ struct ImportAddressesView: View {
     @Environment(SettingsViewModel.self) private var settingsViewModel
     @Environment(AddressStore.self) private var addressStore
     
-    @Query(filter: #Predicate<Address> { !$0.isArchived }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
+    @Query(filter: #Predicate<Address> { !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
     private var addresses: [Address]
     
     var body: some View {
@@ -269,7 +269,7 @@ struct ImportAddressesView: View {
             
             await withTaskGroup(of: (String, String?)?.self) { group in
                 for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.authenticatedUser.account.address) && !$0.isArchived })
+                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.authenticatedUser.account.address) })
                     
                     if existingAddressIndex == nil { // dont allow duplicate address addition
                         group.addTask {
@@ -298,7 +298,7 @@ struct ImportAddressesView: View {
 
             await withTaskGroup(of: (String, String?)?.self) { group in
                 for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.email) && !$0.isArchived })
+                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.email) })
 
                     if existingAddressIndex == nil { // dont allow duplicate address addition
                         group.addTask {

@@ -109,7 +109,7 @@ class SettingsViewModel {
                 id: address.id,
                 email: address.address,
                 password: address.password,
-                archived: "No",
+                archived: address.isArchived ? "Yes" : "No",
                 createdAt: address.createdAt.ISO8601Format()
             )
         }))

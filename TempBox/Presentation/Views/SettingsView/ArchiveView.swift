@@ -12,7 +12,7 @@ struct ArchiveView: View {
     @Environment(SettingsViewModel.self) private var settingsViewModel
     @Environment(AddressStore.self) private var addressStore
     
-    @Query(filter: #Predicate<Address> { $0.isArchived }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
+    @Query(filter: #Predicate<Address> { $0.isArchived && !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
     private var archivedAddresses: [Address]
     
     var body: some View {

@@ -59,13 +59,21 @@ struct AddressesView: View {
                 SettingsView()
                     .sheetAppearanceSetup(tint: accentColor)
             }
+            .alert("Error", isPresented: Binding(get: { addressStore.showError },
+                                                 set: { if !$0 { addressStore.clearError() } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(addressStore.errorMessage ?? "")
+            }
             .alert("Alert!", isPresented: $addressesViewModel.showDeleteAddressAlert) {
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) {
                     Task {
                         guard let addressForDeletion = addressesViewModel.selectedAddForDeletion else { return }
-                        await addressStore.deleteAddressFromServer(addressForDeletion)
                         addressesViewModel.selectedAddForDeletion = nil
+                        if let error = await addressStore.deleteAddressFromServer(addressForDeletion) {
+                            addressStore.show(error: "Could not delete the address: \(error)")
+                        }
                     }
                 }
             } message: {

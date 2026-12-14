@@ -13,6 +13,7 @@ struct QuickAddressView: View {
     @Environment(AddressStore.self) private var addressStore
     @Environment(AppStore.self) private var appStore
     
+    @State private var hasStarted = false
     @State private var isLoading: Bool = true
     @State private var quickAddressesFolder: Folder?
     @State private var account: AccountDTO?
@@ -96,6 +97,8 @@ struct QuickAddressView: View {
         }
         .accentColor(accentColor)
         .onAppear {
+            guard !hasStarted else { return }
+            hasStarted = true
             Task { await getOrCreate() }
         }
     }
@@ -166,6 +169,7 @@ struct QuickAddressView: View {
     
     private func createFolder(id: String, name: String) -> Folder? {
         let newFolder = Folder(id: id, name: name)
+        modelContext.insert(newFolder)
 
         do {
             try modelContext.save()

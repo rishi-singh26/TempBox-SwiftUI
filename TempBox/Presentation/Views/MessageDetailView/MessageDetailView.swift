@@ -116,9 +116,21 @@ private struct MessageContentView: View {
         _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
     }
 
+    /// The HTML part, or the plain-text part when the email has no HTML.
+    private var displayHTML: String? {
+        guard let body = bodies.first else { return nil }
+        if let html = body.htmlString, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return html
+        }
+        if let text = body.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "<pre style=\"white-space: pre-wrap; word-wrap: break-word; font-family: -apple-system, sans-serif;\">\(text.htmlEscaped)</pre>"
+        }
+        return body.htmlString
+    }
+
     var body: some View {
         Group {
-            if let html = bodies.first?.htmlString {
+            if let html = displayHTML {
                 MessageDetailWebView(message: message, html: html)
             } else {
                 Spacer()
