@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Network
 
 struct NetworkMonitorView: View {
     @Environment(\.isNetworkConnected) private var isConnected

@@ -22,11 +22,16 @@ final class AppStore {
         didSet { self.saveAccentColorData(selectedAccentColorData) }
     }
     var customColors: [AccentColorData] = [] {
-        didSet { saveCustomColorsToFile() }
+        // Not while restoring: `@Observable` runs this observer inside `init` too, which would
+        // rewrite the file on every launch (and replace an unreadable file with an empty list).
+        didSet { if !isRestoringColors { saveCustomColorsToFile() } }
     }
+    @ObservationIgnored private var isRestoringColors = false
 
     // MARK: - UserDefaults
     private let defaults: UserDefaults
+    /// Where custom colors are saved. Tests pass a temporary file.
+    private let customColorsURL: URL
 
     var webViewAppearence: String {
         didSet { defaults.set(webViewAppearence, forKey: WebViewAppearenceKey) }
@@ -47,8 +52,9 @@ final class AppStore {
 
     // MARK: - Init
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, customColorsURL: URL = AppStore.defaultCustomColorsURL) {
         self.defaults = defaults
+        self.customColorsURL = customColorsURL
         webViewAppearence = defaults.string(forKey: WebViewAppearenceKey) ?? WebViewColorScheme.system.rawValue
         loadRemoteImages = defaults.bool(forKey: LoadRemoteImagesKey)
         seenOnBoardingView = defaults.bool(forKey: SeenOnBoardingViewKey)
@@ -59,7 +65,9 @@ final class AppStore {
             selectedAccentColorData = AppStore.defaultAccentColors.first!
         }
         #if os(iOS)
-        self.customColors = Self.loadCustomColorsFromFile()
+        isRestoringColors = true
+        customColors = Self.loadCustomColors(from: customColorsURL)
+        isRestoringColors = false
         #endif
     }
 
@@ -152,21 +160,20 @@ extension AppStore {
         return try? JSONDecoder().decode(AccentColorData.self, from: savedData)
     }
 
-    private static func getFileURL() -> URL {
+    static var defaultCustomColorsURL: URL {
         URL.documentsDirectory.appending(path: "CustomAccentColors.json")
     }
 
     private func saveCustomColorsToFile() {
         do {
             let data = try JSONEncoder().encode(customColors)
-            try data.write(to: AppStore.getFileURL())
+            try data.write(to: customColorsURL, options: .atomic)
         } catch {
             print("AppStore: error saving custom colors: \(error)")
         }
     }
 
-    private static func loadCustomColorsFromFile() -> [AccentColorData] {
-        let url = getFileURL()
+    private static func loadCustomColors(from url: URL) -> [AccentColorData] {
         do {
             let data = try Data(contentsOf: url)
             return try JSONDecoder().decode([AccentColorData].self, from: data)

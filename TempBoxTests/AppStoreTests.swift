@@ -11,22 +11,27 @@ final class AppStoreTests: XCTestCase {
 
     private let suiteName = "com.test.AppStoreTests"
     private var defaults: UserDefaults!
+    /// Custom colors never touch the real file in tests.
+    private var colorsURL: URL!
 
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
+        colorsURL = URL.temporaryDirectory.appending(path: "CustomAccentColors-\(UUID().uuidString).json")
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
+        try? FileManager.default.removeItem(at: colorsURL)
+        colorsURL = nil
         super.tearDown()
     }
 
     @MainActor
     private func makeSUT() -> AppStore {
-        AppStore(defaults: defaults)
+        AppStore(defaults: defaults, customColorsURL: colorsURL)
     }
 
     @MainActor private var onboardingKey: String { makeSUT().SeenOnBoardingViewKey }
@@ -186,6 +191,82 @@ final class AppStoreTests: XCTestCase {
         let countBefore = sut.customColors.count
         sut.deleteCustomColor(colorData: ghost)
         XCTAssertEqual(sut.customColors.count, countBefore)
+    }
+
+    // MARK: - Custom color storage
+
+    private func color(_ id: String, light: String = "#0000FF", dark: String = "#3333FF") -> AccentColorData {
+        AccentColorData(id: id, name: "Color \(id)", light: Color(hex: light), dark: Color(hex: dark))
+    }
+
+    @MainActor
+    func testCustomColors_startEmptyWhenNoFileExists() {
+        XCTAssertTrue(makeSUT().customColors.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: colorsURL.path), "Launching must not write the file")
+    }
+
+#if os(iOS)   // custom colors are only loaded on iOS
+    @MainActor
+    func testCustomColors_addedColorsAreSavedAndLoadedByANewInstance() {
+        let first = makeSUT()
+        first.addCustomColor(color("a", light: "#FF0000", dark: "#00FF00"))
+        first.addCustomColor(color("b"))
+
+        let second = makeSUT()   // a new launch
+        XCTAssertEqual(second.customColors.map(\.id), ["a", "b"])
+        XCTAssertEqual(second.customColors.first?.name, "Color a")
+        XCTAssertEqual(second.customColors.first, color("a", light: "#FF0000", dark: "#00FF00"))
+    }
+
+    @MainActor
+    func testCustomColors_deleteIsSaved() {
+        let first = makeSUT()
+        first.addCustomColor(color("a"))
+        first.addCustomColor(color("b"))
+        first.deleteCustomColor(colorData: color("a"))
+        XCTAssertEqual(makeSUT().customColors.map(\.id), ["b"])
+    }
+
+    @MainActor
+    func testCustomColors_addingAfterLaunchKeepsEarlierColors() {
+        makeSUT().addCustomColor(color("a"))
+        let second = makeSUT()
+        second.addCustomColor(color("b"))   // must not overwrite the saved "a"
+        XCTAssertEqual(makeSUT().customColors.map(\.id), ["a", "b"])
+    }
+
+#endif
+
+    @MainActor
+    func testCustomColors_corruptFileIsIgnored() throws {
+        try Data("not json".utf8).write(to: colorsURL)
+        XCTAssertTrue(makeSUT().customColors.isEmpty)
+        // Launching must not replace a file it could not read.
+        XCTAssertEqual(try Data(contentsOf: colorsURL), Data("not json".utf8))
+    }
+
+    @MainActor
+    func testCustomColors_usesTheGivenFileOnly() {
+        makeSUT().addCustomColor(color("a"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: colorsURL.path))
+        let other = URL.temporaryDirectory.appending(path: "other-\(UUID().uuidString).json")
+        XCTAssertTrue(AppStore(defaults: defaults, customColorsURL: other).customColors.isEmpty)
+    }
+
+    @MainActor
+    func testSelectedAccentColor_isPersistedAndRestored() {
+        let first = makeSUT()
+        first.selectedAccentColorData = color("pick", light: "#112233", dark: "#445566")
+        let second = makeSUT()
+        XCTAssertEqual(second.selectedAccentColorData.id, "pick")
+        XCTAssertEqual(second.selectedAccentColorData, color("pick", light: "#112233", dark: "#445566"))
+    }
+
+    @MainActor
+    func testDefaultCustomColorsURL_isInDocuments() {
+        XCTAssertEqual(AppStore.defaultCustomColorsURL.lastPathComponent, "CustomAccentColors.json")
+        XCTAssertEqual(AppStore.defaultCustomColorsURL.deletingLastPathComponent().standardizedFileURL,
+                       URL.documentsDirectory.standardizedFileURL)
     }
 
     // MARK: - Onboarding
