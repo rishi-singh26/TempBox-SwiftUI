@@ -30,11 +30,17 @@ class IAPManager: ObservableObject {
         "com.rishi.TempMail.largeTip2"
     ]
     
+    private var hasInitialized = false
+
+    /// Safe to call repeatedly (it runs from `onAppear`): only the first call does anything.
     func initialize() {
+        guard !hasInitialized else { return }
+        hasInitialized = true
+        // Listen first so no transaction that arrives while loading is missed.
+        Task { await listenForTransactionUpdates() }
         Task {
             await loadProducts()
             await refreshPurchaseStatus()
-            await listenForTransactionUpdates()
         }
     }
 
@@ -72,9 +78,6 @@ class IAPManager: ObservableObject {
             }
         }
         
-        let randomDelay = Double.random(in: 0...2) // seconds
-        try? await Task.sleep(nanoseconds: UInt64(randomDelay * 1_000_000_000))
-        
         var unlockedIDs: [String] = []
 
         for await result in Transaction.currentEntitlements {
@@ -85,7 +88,14 @@ class IAPManager: ObservableObject {
             }
         }
 
-        updateUnlockedFeatures(for: unlockedIDs)
+        applyEntitlements(unlockedIDs)
+    }
+
+    /// Tips are non-consumable: anything not entitled any more was refunded or revoked.
+    func applyEntitlements(_ unlockedIDs: [String]) {
+        for id in productIDs {
+            updateTipStatus(for: id, status: unlockedIDs.contains(id))
+        }
     }
 
     func purchase(product: Product) async {
@@ -109,7 +119,6 @@ class IAPManager: ObservableObject {
                     updateTipStatus(for: transaction.productID, status: true)
                 case .unverified(_, let error):
                     purchaseError = "Purchase failed: Could not verify transaction. \(error.localizedDescription)"
-                    updateTipStatus(for: product.id, status: false)
                 }
             case .userCancelled, .pending:
                 break
@@ -125,7 +134,7 @@ class IAPManager: ObservableObject {
         for await result in Transaction.updates {
             if case .verified(let transaction) = result, productIDs.contains(transaction.productID) {
                 await transaction.finish()
-                updateTipStatus(for: transaction.productID, status: true)
+                updateTipStatus(for: transaction.productID, status: transaction.revocationDate == nil)
             }
         }
     }

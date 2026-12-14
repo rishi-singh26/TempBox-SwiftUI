@@ -36,7 +36,7 @@ struct UnifiedMessagesView: View {
         .searchable(text: $controller.searchText)
 #if os(iOS)
         .refreshable {
-            Task { await addressStore.fetchAddresses() }
+            await addressStore.fetchAddresses()
         }
 #endif
     }

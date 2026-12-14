@@ -48,6 +48,8 @@ struct WebView: PlatformViewRepresentable {
 
     func makeView(context: Context) -> PlatformWebView {
         let config = WKWebViewConfiguration()
+        // Email content is untrusted. This does not affect evaluateJavaScript calls made by the app.
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
         let webView = WKWebView(frame: .zero, configuration: config)
         
         // Apply appearance settings
@@ -59,6 +61,7 @@ struct WebView: PlatformViewRepresentable {
 #endif
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        context.coordinator.loadedHTML = html
         webView.loadHTMLString(html, baseURL: nil)
         return webView
     }
@@ -66,6 +69,9 @@ struct WebView: PlatformViewRepresentable {
     func updateView(_ webView: PlatformWebView, context: Context) {
         // Apply appearance settings on update
         applyAppearance(to: webView)
+        // Reloading on every SwiftUI update flickers and resets the scroll position.
+        guard context.coordinator.loadedHTML != html else { return }
+        context.coordinator.loadedHTML = html
         webView.loadHTMLString(html, baseURL: nil)
     }
     
@@ -111,6 +117,7 @@ struct WebView: PlatformViewRepresentable {
 
     class Coordinator: NSObject, WKNavigationDelegate {
         weak var webView: WKWebView?
+        var loadedHTML: String?
         
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

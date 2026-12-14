@@ -116,9 +116,14 @@ private struct MessageContentView: View {
         _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
     }
 
+    private var displayHTML: String? {
+        guard let body = bodies.first else { return nil }
+        return EmailHTML.displayHTML(html: body.htmlString, text: body.text)
+    }
+
     var body: some View {
         Group {
-            if let html = bodies.first?.htmlString {
+            if let html = displayHTML {
                 MessageDetailWebView(message: message, html: html)
             } else {
                 Spacer()

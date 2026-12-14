@@ -195,6 +195,7 @@ struct ShareMessageView: View {
                 messageDetailController.isLoadingMessageData = true
                 defer { messageDetailController.isLoadingMessageData = false }
 
+                // Independent steps: a failed .eml must not prevent the .pdf.
                 do {
                     if let safeData: Data = await addressStore.downloadMessageResource(message: message) {
                         messageDetailController.messageEMLData = safeData
@@ -204,7 +205,11 @@ struct ShareMessageView: View {
 
                         messageDetailController.messageEMLURL = fileUrl
                     }
+                } catch {
+                    messageDetailController.shareFileError = error.localizedDescription
+                }
 
+                do {
                     if let pdfData = try await webViewController.saveAsPDF() {
                         messageDetailController.messagePDFData = pdfData
 
@@ -221,10 +226,8 @@ struct ShareMessageView: View {
     }
 
     private func getFileNameFrom(ext: String) -> String {
-        if let message = addressStore.selectedMessage, !message.subject.isEmpty {
-            return "\(message.subject)\(ext)"
-        }
-        return "message\(ext)"
+        // The subject is sender-controlled: keep it a plain file name.
+        "\((addressStore.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
     }
 }
 

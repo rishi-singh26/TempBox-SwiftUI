@@ -19,7 +19,12 @@ struct MessageDetailWebView: View {
         WebView(html: processedHTML, appearance: emailColorScheme, controller: webViewController)
     }
     
+
     private var processedHTML: String {
+        EmailHTML.contentSecurityPolicy(allowRemoteImages: appStore.loadRemoteImages) + buildHTML()
+    }
+
+    private func buildHTML() -> String {
         let headerHTML = messageHeaderHTML()
         
         // Dont override styles set with the email
@@ -104,81 +109,9 @@ struct MessageDetailWebView: View {
     }
     
     private func messageHeaderHTML() -> String {
-        
-        let header: String
-        let subHeader: String
-        
-        if !message.senderName.isEmpty {
-            header = message.senderName
-            subHeader = message.senderAddress
-        } else {
-            header = message.senderAddress
-            subHeader = ""
-        }
-        
-        let backgroundColor = emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"
-        let textColor = emailColorScheme == .dark ? "#ffffff" : "#000000"
-        
-        let subHeaderHTML: String = {
-            if subHeader.isEmpty {
-                return ""
-            } else {
-                return """
-                <a href="mailto:\(subHeader)" style="text-decoration:none; color: #e82845">
-                    \(subHeader)
-                </a>
-                """
-            }
-        }()
-        
-        return """
-        <div style="
-            display: flex;
-            align-items: center;
-            padding: 5px 8px;
-            background: \(backgroundColor);
-            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-        ">
-            <div style="
-                width: 45px;
-                height: 45px;
-                background: #007AFF;
-                color: white;
-                border-radius: 50%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                margin-right: 8px;
-                font-weight: bold;
-            ">
-                \(header.getInitials())
-            </div>
-            
-            <div style="display: flex; flex-direction: column;">
-                <span style="font-size: 16px; font-weight: 600; color: \(textColor);">
-                    \(header)
-                </span>
-                <span style="font-size: 14px;">
-                    \(subHeaderHTML)
-                </span>
-            </div>
-            
-            <div style="margin-left: auto; font-size: 12px; color: gray;">
-                \(message.createdAtFormatted)
-            </div>
-        </div>
-        <h3 style="
-            font-size: 20px !important;
-            font-weight: bold !important;
-            background: \(backgroundColor);
-            color: \(textColor);
-            margin: 0 !important;
-            padding: 0 10px !important;
-            padding:5px;
-            font-family: -apple-system, BlinkMacSystemFont, sans-serif;">
-            \(message.subject)
-        </h3>
-        """
+        EmailHTML.header(senderName: message.senderName, senderAddress: message.senderAddress,
+                         subject: message.subject, dateText: message.createdAtFormatted,
+                         isDark: emailColorScheme == .dark)
     }
     
     private var emailColorScheme: ColorScheme {

@@ -170,9 +170,13 @@ final class AddressStore {
         addressService.deleteAddress(address)
     }
 
-    func deleteAddressFromServer(_ address: Address) async {
-        clearSelectedMessage(ofAddress: address.id)
-        await addressService.deleteAddressFromServer(address)
+    /// Returns an error message (and keeps the address) when the server delete failed.
+    @discardableResult
+    func deleteAddressFromServer(_ address: Address) async -> String? {
+        let id = address.id
+        let error = await addressService.deleteAddressFromServer(address)
+        if error == nil { clearSelectedMessage(ofAddress: id) }
+        return error
     }
 
     func permanentlyDelete(_ address: Address) async {
@@ -226,8 +230,12 @@ final class AddressStore {
     func downloadAttachment(_ attachment: AttachmentInfo, messageId: String, accountId: String) async throws -> AttachmentDownload {
         let data = try await environment.client.download(path: attachment.downloadPath, accountId: accountId)
         // The file name comes from the sender: never let it choose a directory.
-        let name = (attachment.filename as NSString).lastPathComponent
-        let fileURL = URL.temporaryDirectory.appending(path: name.isEmpty || name == ".." ? attachment.id : name)
+        var name = (attachment.filename as NSString).lastPathComponent
+        if name.isEmpty || name == "." || name == ".." { name = attachment.id }
+        // Own folder per download, so attachments sharing a file name never overwrite each other.
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fileURL = folder.appending(path: name)
         try data.write(to: fileURL)
         return AttachmentDownload(fileURL: fileURL, fileData: data, filename: attachment.filename,
                                   contentType: attachment.contentType, messageId: messageId,

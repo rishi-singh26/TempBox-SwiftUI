@@ -141,6 +141,63 @@ final class AddressServiceTests: XCTestCase {
         XCTAssertTrue(repo.insertedAddresses.first?.isArchived ?? false)
     }
 
+    // MARK: - Import: duplicates and server ids
+
+    func testLoginAndSaveV1_duplicateId_isRejectedWithoutNetworkCall() async {
+        repo.storedAddresses = [makeAddress(id: "v1-acct")]
+        let (success, message) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
+        XCTAssertFalse(success)
+        XCTAssertEqual(message, "This address already exists.")
+        XCTAssertTrue(server.log.isEmpty)
+        XCTAssertTrue(repo.insertedAddresses.isEmpty)
+    }
+
+    func testLoginAndSaveV1_duplicateEmail_isRejected() async {
+        repo.storedAddresses = [makeAddress(id: "other-id", address: "v1@test.io")]
+        let (success, _) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
+        XCTAssertFalse(success)
+        XCTAssertTrue(repo.insertedAddresses.isEmpty)
+    }
+
+    func testLoginAndSaveV1_duplicateOfArchivedAddress_isRejected() async {
+        repo.storedAddresses = [makeAddress(id: "v1-acct", isArchived: true)]
+        let (success, _) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
+        XCTAssertFalse(success)
+        XCTAssertTrue(repo.insertedAddresses.isEmpty)
+    }
+
+    func testLoginAndSaveV1_unrelatedExistingAddress_doesNotBlock() async {
+        repo.storedAddresses = [makeAddress(id: "someone-else", address: "else@test.io")]
+        let (success, _) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
+        XCTAssertTrue(success)
+        XCTAssertEqual(repo.insertedAddresses.count, 1)
+    }
+
+    func testLoginAndSaveV1_usesTheServersAccountId() async {
+        _ = await sut.loginAndSave(v1Address: makeV1ExportAddress(id: "id-from-file"))
+        XCTAssertEqual(repo.insertedAddresses.first?.id, "acct")    // FakeMailTM's /token answers with "acct"
+    }
+
+    func testLoginAndSaveV2_duplicateId_isRejectedWithoutNetworkCall() async {
+        repo.storedAddresses = [makeAddress(id: "v2-addr")]
+        let (success, message) = await sut.loginAndSave(v2Address: makeV2ExportAddress())
+        XCTAssertFalse(success)
+        XCTAssertEqual(message, "This address already exists.")
+        XCTAssertTrue(server.log.isEmpty)
+    }
+
+    func testLoginAndSaveV2_duplicateEmailOfArchivedAddress_isRejected() async {
+        repo.storedAddresses = [makeAddress(id: "x", address: "v2@test.io", isArchived: true)]
+        let (success, _) = await sut.loginAndSave(v2Address: makeV2ExportAddress())
+        XCTAssertFalse(success)
+        XCTAssertTrue(repo.insertedAddresses.isEmpty)
+    }
+
+    func testLoginAndSaveV2_usesTheServersAccountId() async {
+        _ = await sut.loginAndSave(v2Address: makeV2ExportAddress(id: "id-from-file"))
+        XCTAssertEqual(repo.insertedAddresses.first?.id, "acct")
+    }
+
     // MARK: - loginAndRestore
 
     func testLoginAndRestore_success_updatesTokenAndTogglesArchive() async {
@@ -214,10 +271,47 @@ final class AddressServiceTests: XCTestCase {
         XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-del" })
     }
 
-    func testDeleteAddressFromServer_serverError_stillDeletesLocally() async {
+    func testDeleteAddressFromServer_serverError_keepsAddressAndReturnsError() async {
         server.statusOverride = { _, _ in 500 }
-        await sut.deleteAddressFromServer(makeAddress(id: "srv-err", token: "tok"))
-        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-err" })
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "srv-err", token: "tok"))
+        XCTAssertNotNil(error)
+        XCTAssertFalse(repo.deletedAddresses.contains { $0.id == "srv-err" })
+    }
+
+    func testDeleteAddressFromServer_notFound_deletesLocally() async {
+        server.statusOverride = { _, _ in 404 }
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "srv-404", token: "tok"))
+        XCTAssertNil(error)
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-404" })
+    }
+
+    func testDeleteAddressFromServer_serverError_keepsCredentialsForRetry() async {
+        server.statusOverride = { line, _ in line.hasPrefix("DELETE") ? 500 : nil }
+        _ = await sut.deleteAddressFromServer(makeAddress(id: "keep-creds", token: "tok"))
+        let creds = await credentials.credentials(for: "keep-creds")
+        XCTAssertNotNil(creds)
+        XCTAssertTrue(repo.deletedAddresses.isEmpty)
+    }
+
+    func testDeleteAddressFromServer_rateLimited_keepsAddress() async {
+        server.statusOverride = { line, _ in line.hasPrefix("DELETE") ? 429 : nil }
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "limited", token: "tok"))
+        XCTAssertNotNil(error)
+        XCTAssertTrue(repo.deletedAddresses.isEmpty)
+    }
+
+    func testDeleteAddressFromServer_credentialsRejected_deletesLocally() async {
+        server.statusOverride = { line, _ in line.hasPrefix("DELETE") ? 401 : nil }
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "bad-creds", token: "tok"))
+        XCTAssertNil(error)
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "bad-creds" })
+    }
+
+    func testDeleteAddressFromServer_success_returnsNilAndForgetsCredentials() async {
+        let error = await sut.deleteAddressFromServer(makeAddress(id: "gone", token: "tok"))
+        XCTAssertNil(error)
+        let forgotten = await waitUntil { await self.credentials.credentials(for: "gone") == nil }
+        XCTAssertTrue(forgotten)
     }
 
     func testDeleteAddressFromServer_noToken_skipsNetwork() async {

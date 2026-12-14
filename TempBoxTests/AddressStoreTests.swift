@@ -110,9 +110,25 @@ final class AddressStoreTests: XCTestCase {
         let attachment = AttachmentInfo(id: "at1", filename: "../../escape.txt", contentType: "text/plain",
                                         size: 1, downloadPath: "/messages/m1/attachment/at1")
         let download = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
-        XCTAssertEqual(download.fileURL.deletingLastPathComponent().standardizedFileURL,
+        // Stays inside its own folder directly under the temp directory.
+        let folder = download.fileURL.deletingLastPathComponent()
+        XCTAssertEqual(folder.deletingLastPathComponent().standardizedFileURL,
                        URL.temporaryDirectory.standardizedFileURL)
+        XCTAssertEqual(download.fileURL.lastPathComponent, "escape.txt")
         download.cleanupTemporaryFile()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testDownloadAttachment_sameFileNameDoesNotCollide() async throws {
+        let sut = makeSUT()
+        try await addAccount("acct")
+        let attachment = AttachmentInfo(id: "at1", filename: "a.txt", contentType: "text/plain",
+                                        size: 1, downloadPath: "/messages/m1/attachment/at1")
+        let first = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
+        let second = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
+        XCTAssertNotEqual(first.fileURL, second.fileURL)
+        first.cleanupTemporaryFile()
+        second.cleanupTemporaryFile()
     }
 
     // MARK: - addAddress
@@ -168,6 +184,42 @@ final class AddressStoreTests: XCTestCase {
         let sut = makeSUT()
         await sut.deleteAddressFromServer(makeAddress())
         XCTAssertEqual(addressService.deleteAddressFromServerCallCount, 1)
+    }
+
+    func testDeleteAddressFromServer_failure_returnsErrorAndKeepsSelection() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        addressService.deleteAddressFromServerResult = "Server error"
+        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
+        XCTAssertEqual(result, "Server error")
+        XCTAssertNotNil(sut.selectedMessage)
+    }
+
+    func testDeleteAddressFromServer_success_clearsSelectionOfThatAddress() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
+        XCTAssertNil(result)
+        XCTAssertNil(sut.selectedMessage)
+    }
+
+    func testDeleteAddressFromServer_success_keepsSelectionOfOtherAddresses() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        _ = await sut.deleteAddressFromServer(makeAddress(id: "someone-else"))
+        XCTAssertNotNil(sut.selectedMessage)
+    }
+
+    // MARK: - Error state
+
+    func testShowAndClearError() {
+        let sut = makeSUT()
+        sut.show(error: "Boom")
+        XCTAssertTrue(sut.showError)
+        XCTAssertEqual(sut.errorMessage, "Boom")
+        sut.clearError()
+        XCTAssertFalse(sut.showError)
+        XCTAssertNil(sut.errorMessage)
     }
 
     // MARK: - permanentlyDelete

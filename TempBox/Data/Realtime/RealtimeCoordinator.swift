@@ -43,6 +43,7 @@ actor RealtimeCoordinator {
 
     private var streams: [String: Task<Void, Never>] = [:]
     private var debounces: [String: Task<Void, Never>] = [:]
+    private var liveIds: Set<String> = []     // streams the hub has accepted and that are still up
     private var poller: Task<Void, Never>?
     private var isActive = false
     private var priority: [String] = []        // most important first (selected, then recent)
@@ -80,6 +81,7 @@ actor RealtimeCoordinator {
         poller?.cancel(); poller = nil
         debounces.values.forEach { $0.cancel() }
         debounces.removeAll()
+        liveIds.removeAll()
         // Empty the table before suspending, so a concurrent start() is not undone.
         let open = streams
         streams.removeAll()
@@ -107,6 +109,10 @@ actor RealtimeCoordinator {
             streams[id] = nil
             await report(id, .offline)
         }
+        for id in Array(debounces.keys) where !wanted.contains(id) {
+            debounces[id]?.cancel()
+            debounces[id] = nil
+        }
         await rebalance()
         return added
     }
@@ -119,6 +125,9 @@ actor RealtimeCoordinator {
         for (id, task) in streams where !wanted.contains(id) {
             task.cancel()
             streams[id] = nil
+            liveIds.remove(id)
+            debounces[id]?.cancel()
+            debounces[id] = nil
             await report(id, .polling)
         }
         guard isActive else { return }
@@ -127,7 +136,15 @@ actor RealtimeCoordinator {
         }
     }
 
+    private func markLive(_ accountId: String) async {
+        guard streams[accountId] != nil else { return }
+        liveIds.insert(accountId)
+        await report(accountId, .live)
+        sync.schedule(accountId)                    // catch up on anything missed
+    }
+
     private func runStream(_ accountId: String) async {
+        defer { liveIds.remove(accountId) }
         var attempt = 0
         var refreshedToken = false
 
@@ -141,9 +158,9 @@ actor RealtimeCoordinator {
             let openedAt = ContinuousClock.now
 
             do {
-                let stream = mercure.events(accountId: accountId, token: creds.token, lastEventId: lastEventId)
-                await report(accountId, .live)
-                sync.schedule(accountId)                    // catch up on anything missed
+                let stream = mercure.events(accountId: accountId, token: creds.token, lastEventId: lastEventId) {
+                    Task { await self.markLive(accountId) }
+                }
 
                 for try await event in stream {
                     attempt = 0
@@ -160,6 +177,7 @@ actor RealtimeCoordinator {
                 // fall through to backoff
             }
 
+            liveIds.remove(accountId)
             if Task.isCancelled { return }
             // A connection that stayed up for a while is "healthy": restart backoff.
             if ContinuousClock.now - openedAt > .seconds(120) { attempt = 0 }
@@ -196,7 +214,8 @@ actor RealtimeCoordinator {
         while !Task.isCancelled {
             try? await Task.sleep(for: pollInterval)
             guard isActive, !Task.isCancelled else { return }
-            let notLive = priority.filter { streams[$0] == nil }
+            // Anything without a working stream: over the cap, connecting, or backing off.
+            let notLive = priority.filter { !liveIds.contains($0) }
             await sync.syncAll(notLive)
         }
     }

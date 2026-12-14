@@ -11,6 +11,7 @@ import StoreKit
 @Observable
 final class AppStore {
     let WebViewAppearenceKey = "webViewAppearence"
+    let LoadRemoteImagesKey = "loadRemoteImages"
     let SeenOnBoardingViewKey = "seenOnBoardingView2.0.7"
     let SeenDisclaimerViewKey = "seenDisclaimerView2.0.7"
     // MARK: - Navigation (iPhone only)
@@ -30,6 +31,10 @@ final class AppStore {
     var webViewAppearence: String {
         didSet { defaults.set(webViewAppearence, forKey: WebViewAppearenceKey) }
     }
+    /// Show images that an email loads from the internet. Off by default: they let senders see that an email was opened.
+    var loadRemoteImages: Bool {
+        didSet { defaults.set(loadRemoteImages, forKey: LoadRemoteImagesKey) }
+    }
     var webViewColorScheme: WebViewColorScheme {
         WebViewColorScheme(rawValue: webViewAppearence) ?? .system
     }
@@ -45,6 +50,7 @@ final class AppStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         webViewAppearence = defaults.string(forKey: WebViewAppearenceKey) ?? WebViewColorScheme.system.rawValue
+        loadRemoteImages = defaults.bool(forKey: LoadRemoteImagesKey)
         seenOnBoardingView = defaults.bool(forKey: SeenOnBoardingViewKey)
         seenDisclaimerView = defaults.bool(forKey: SeenDisclaimerViewKey)
         if let saved = Self.loadAccentColorData(from: defaults) {

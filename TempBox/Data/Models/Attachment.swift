@@ -86,5 +86,10 @@ struct AttachmentDownload {
     
     func cleanupTemporaryFile() {
         try? FileManager.default.removeItem(at: fileURL)
+        // Downloads live in a UUID-named folder of their own.
+        let folder = fileURL.deletingLastPathComponent()
+        if UUID(uuidString: folder.lastPathComponent) != nil {
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 }

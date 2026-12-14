@@ -88,7 +88,15 @@ final class AddressService: AddressServiceProtocol {
         repository.save()
     }
 
+    /// An address already in the library (active or archived) under the same id or email.
+    private func existingAddress(id: String, email: String) -> Address? {
+        repository.fetchAll().first { $0.id == id || $0.address == email }
+    }
+
     func loginAndSave(v1Address: ExportVersionOneAddress) async -> (Bool, String) {
+        if existingAddress(id: v1Address.id, email: v1Address.authenticatedUser.account.address) != nil {
+            return (false, "This address already exists.")
+        }
         let newAddress = Address(
             id: v1Address.id,
             name: v1Address.addressName,
@@ -105,6 +113,7 @@ final class AddressService: AddressServiceProtocol {
                 address: v1Address.authenticatedUser.account.address,
                 password: v1Address.password
             )
+            newAddress.id = tokenData.id          // the server's account id is authoritative
             newAddress.token = tokenData.token
             repository.insert(newAddress)
             repository.save()
@@ -115,6 +124,9 @@ final class AddressService: AddressServiceProtocol {
     }
 
     func loginAndSave(v2Address: ExportVersionTwoAddress) async -> (Bool, String) {
+        if existingAddress(id: v2Address.id, email: v2Address.email) != nil {
+            return (false, "This address already exists.")
+        }
         let newAddress = Address(
             id: v2Address.id,
             name: v2Address.addressName,
@@ -129,6 +141,7 @@ final class AddressService: AddressServiceProtocol {
         )
         do {
             let (accountData, token) = try await signIn(address: v2Address.email, password: v2Address.password)
+            newAddress.id = accountData.id        // the server's account id is authoritative
             newAddress.token = token
             newAddress.quota = accountData.quota
             newAddress.used = accountData.used
@@ -175,19 +188,23 @@ final class AddressService: AddressServiceProtocol {
         repository.save()
     }
 
-    func deleteAddressFromServer(_ address: Address) async {
+    func deleteAddressFromServer(_ address: Address) async -> String? {
         guard let token = address.token, !token.isEmpty else {
             permanentlyDelete(address)
-            return
+            return nil
         }
         await credentials.upsert(AccountCredentials(accountId: address.id, address: address.address,
                                                     password: address.password, token: token))
         do {
             try await client.deleteAccount(address.id)
+        } catch MailTMError.notFound, MailTMError.unauthorized {
+            // Already gone, or the credentials no longer work: nothing more we can do remotely.
         } catch {
-            // Best-effort server delete — always clean up locally
+            // Keep the address (and its credentials) so the user can retry.
+            return error.localizedDescription
         }
         permanentlyDelete(address)
+        return nil
     }
 
     func permanentlyDelete(_ address: Address) {

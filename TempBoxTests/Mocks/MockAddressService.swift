@@ -75,8 +75,11 @@ final class MockAddressService: AddressServiceProtocol {
         deleteAddressCallCount += 1
     }
 
-    func deleteAddressFromServer(_ address: Address) async {
+    var deleteAddressFromServerResult: String? = nil
+
+    func deleteAddressFromServer(_ address: Address) async -> String? {
         deleteAddressFromServerCallCount += 1
+        return deleteAddressFromServerResult
     }
 
     func permanentlyDelete(_ address: Address) {

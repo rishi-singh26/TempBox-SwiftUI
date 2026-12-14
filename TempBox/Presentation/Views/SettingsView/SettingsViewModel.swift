@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 import Observation
 
 enum SettingPage {
+    case general
     case importPage
     case exportPage
     case appIconPage
@@ -22,8 +23,8 @@ enum SettingPage {
 
 @Observable
 class SettingsViewModel {
-    var selectedSetting: SettingPage = .importPage
-    var navigationStack: [SettingPage] = [.importPage]
+    var selectedSetting: SettingPage = .general
+    var navigationStack: [SettingPage] = [.general]
     var currentPointer: Int = 0
     var isNavigatingManually = true
 
@@ -109,7 +110,7 @@ class SettingsViewModel {
                 id: address.id,
                 email: address.address,
                 password: address.password,
-                archived: "No",
+                archived: address.isArchived ? "Yes" : "No",
                 createdAt: address.createdAt.ISO8601Format()
             )
         }))

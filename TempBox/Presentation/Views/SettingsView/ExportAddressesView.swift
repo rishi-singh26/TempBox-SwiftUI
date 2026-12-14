@@ -13,7 +13,7 @@ struct ExportAddressesView: View {
         
     @State private var showExportAlert: Bool = false
     
-    @Query(filter: #Predicate<Address> { !$0.isArchived }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
+    @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
     private var addresses: [Address]
     
     var body: some View {

@@ -24,7 +24,7 @@ struct AddressesListView: View {
     init(searchQuery q: String) {
         self._addressesWithoutFolder = Query(
             filter: #Predicate<Address> { addr in
-                !addr.isArchived &&
+                !addr.isArchived && !addr.isDeleted &&
                 addr.folder?.id == nil &&
                 (
                     q.isEmpty ||
@@ -222,7 +222,7 @@ private struct FolderAddressesView: View {
 
         self._addresses = Query(
             filter: #Predicate<Address> { addr in
-                !addr.isArchived &&
+                !addr.isArchived && !addr.isDeleted &&
                 addr.folder?.id == folderId &&
                 (
                     q.isEmpty ||
