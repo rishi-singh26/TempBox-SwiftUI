@@ -266,6 +266,19 @@ final class ByteConverterServiceTests: XCTestCase {
         XCTAssertTrue(result.contains("TB"))
     }
 
+    // Regression for #17: a value with exactly `precision` decimals (1230 B = 1.23 KB)
+    // indexed past the end of the character array and trapped.
+    func testToHumanReadable_valueWithExactlyPrecisionDecimals_doesNotCrash() {
+        XCTAssertEqual(ByteConverterService(bytes: 1230).toHumanReadable(unit: .KB), "1.23 KB")
+        XCTAssertEqual(ByteConverterService(bytes: 12340).toHumanReadable(unit: .KB), "12.34 KB")
+        XCTAssertEqual(ByteConverterService(bytes: 1_230_000).toHumanReadable(unit: .MB), "1.23 MB")
+    }
+
+    func testToHumanReadable_zeroAndWholeValues_doNotCrash() {
+        XCTAssertEqual(ByteConverterService(bytes: 0).toHumanReadable(unit: .KB), "0.0 KB")
+        XCTAssertEqual(ByteConverterService(bytes: 40_000_000).toHumanReadable(unit: .MB), "40.0 MB")
+    }
+
     func testToHumanReadable_customPrecision() {
         let svc = ByteConverterService(bytes: 1_234_567)
         let result = svc.toHumanReadable(unit: .MB, precision: 3)
