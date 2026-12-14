@@ -13,6 +13,9 @@ typealias AppstoreApp = StoreKit.AppStore
 struct AboutView: View {
     @Environment(SettingsViewModel.self) private var settingsViewModel
     @Environment(\.openURL) var openURL
+#if os(macOS)
+    @Environment(\.requestReview) private var requestReview
+#endif
 
     @State private var showDisclaimer: Bool = false
 
@@ -260,7 +263,7 @@ struct AboutView: View {
             AppstoreApp.requestReview(in: scene)
         }
 #elseif os(macOS)
-        SKStoreReviewController.requestReview() // macOS doesn't need a scene
+        requestReview()
 #elseif os(tvOS)
         SKStoreReviewController.requestReview() // tvOS doesn't need a scene
 #elseif os(watchOS)

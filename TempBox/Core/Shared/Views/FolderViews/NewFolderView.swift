@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct NewFolderView: View {
     @Environment(\.dismiss) var dismiss

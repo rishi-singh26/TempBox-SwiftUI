@@ -9,6 +9,7 @@ Keep your replies extremely concise and focus on conveying the key information. 
 TempBox is a disposable email generator app for iOS, macOS, and iPadOS that uses the [mail.tm](https://mail.tm) service as its backend. Users can create temporary email addresses, receive messages, and manage them across platforms.
 
 - **Platforms:** iOS 18+, iPadOS 18+, macOS 15+
+- visionOS appears in build settings but does not compile; out of scope.
 - **No external dependencies** — uses only native Apple frameworks (SwiftUI, SwiftData, StoreKit, WebKit, BackgroundTasks)
 
 ## Build & Development
@@ -18,6 +19,8 @@ This is an Xcode project; `xcodebuild -scheme TempBox` works for build and test.
 - **Build:** Open `TempBox.xcodeproj` in Xcode and build with ⌘B
 - **Run Tests:** ⌘U, or `-only-testing:TempBoxTests`. The test host uses an in-memory store. Use `-parallel-testing-enabled NO` to run on the simulator you name. `TempBoxUITests` are stubs.
 - **StoreKit Testing:** Use `TempBox.storekit` configuration for local IAP testing
+- **CI/CD:** Xcode Cloud, shared scheme `TempBox`. Config must live in the repo (project settings, code); there are no `ci_scripts`.
+- `xcuserdata/.../UserInterfaceState.xcuserstate` is tracked and always dirty: never commit it, stash it when switching branches.
 
 ## Architecture
 
@@ -68,3 +71,14 @@ Shared UI components live in `Shared/Views/`. Reusable utilities (file I/O, base
 ### Premium Features (IAP)
 
 Custom accent colors and app icons are gated behind in-app purchases managed by `IAPManager`. `TipJarView` presents the purchase UI. Color/icon selection lives in `SettingsView/AccentColor/` and `SettingsView/AppIconView`.
+
+### Email web view
+
+`EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Known gap: a meta-refresh or form submit in an email can still reach the sender.
+
+### Accent color & app icons (iOS only)
+
+- Custom accent colors and alternate app icons are **iOS-only by decision**. macOS has no alternate-icon API, and an accent-color picker on Mac was dropped.
+- macOS builds exclude the alternate icons via `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=macosx*] = ""` (Mac `Assets.car` 23.7 MB → 2.0 MB). Keep `AppIcon` for all platforms.
+- `AppStore` loads custom colors only on iOS (`#if os(iOS)`); `customColorsURL` is injectable, and tests of reloading are iOS-only. `Color.toHex()` rounds (not truncates) and uses sRGB on macOS.
+- On macOS, list selection highlight and sidebar icon tint come from the asset-catalog `AccentColor` / system accent. SwiftUI `.tint`/`.accentColor` do not change them. Painting selected rows ourselves (`listRowBackground` + explicit foreground) was tried and rejected as unreliable; don't retry without a new approach.
