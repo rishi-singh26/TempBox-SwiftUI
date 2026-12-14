@@ -94,4 +94,63 @@ final class MailboxWriterTests: XCTestCase {
         XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<MessageBody>()), 0)
         XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<MailboxState>()), 0)
     }
+
+    // MARK: - remoteTotal bookkeeping
+
+    func testDelete_decrementsRemoteTotal() async throws {
+        _ = try await sut.upsertHeaders([dto("m1"), dto("m2")], addressId: "acct")
+        try await sut.recordSync(addressId: "acct", remoteTotal: 2, full: true)
+        _ = try await sut.delete(remoteId: "m1")
+        let cursor = try await sut.syncCursor(addressId: "acct")
+        XCTAssertEqual(cursor.remoteTotal, 1)
+    }
+
+    func testDelete_ofMessageGoneFromServer_leavesRemoteTotal() async throws {
+        _ = try await sut.upsertHeaders([dto("m1"), dto("m2")], addressId: "acct")
+        try await sut.markRemovedFromRemote(addressId: "acct", serverIds: ["m2"])   // m1 is gone remotely
+        try await sut.recordSync(addressId: "acct", remoteTotal: 1, full: true)
+        _ = try await sut.delete(remoteId: "m1")
+        let cursor = try await sut.syncCursor(addressId: "acct")
+        XCTAssertEqual(cursor.remoteTotal, 1)
+    }
+
+    func testDelete_neverMakesRemoteTotalNegative() async throws {
+        _ = try await sut.upsertHeaders([dto("m1")], addressId: "acct")
+        _ = try await sut.delete(remoteId: "m1")
+        let cursor = try await sut.syncCursor(addressId: "acct")
+        XCTAssertEqual(cursor.remoteTotal, 0)
+    }
+
+    func testDelete_unknownMessage_returnsNilAndChangesNothing() async throws {
+        _ = try await sut.upsertHeaders([dto("m1")], addressId: "acct")
+        try await sut.recordSync(addressId: "acct", remoteTotal: 1, full: true)
+        let snapshot = try await sut.delete(remoteId: "nope")
+        XCTAssertNil(snapshot)
+        let cursor = try await sut.syncCursor(addressId: "acct")
+        XCTAssertEqual(cursor.remoteTotal, 1)
+    }
+
+    func testDelete_onlyAffectsItsOwnAddress() async throws {
+        _ = try await sut.upsertHeaders([dto("m1")], addressId: "a")
+        _ = try await sut.upsertHeaders([dto("m2")], addressId: "b")
+        try await sut.recordSync(addressId: "a", remoteTotal: 1, full: true)
+        try await sut.recordSync(addressId: "b", remoteTotal: 1, full: true)
+        _ = try await sut.delete(remoteId: "m1")
+        let cursorB = try await sut.syncCursor(addressId: "b")
+        XCTAssertEqual(cursorB.remoteTotal, 1)
+    }
+
+    // MARK: - Duplicate rows
+
+    func testUpsert_withDuplicateLocalRows_doesNotCrash() async throws {
+        let context = ModelContext(container)
+        context.insert(Message(remoteId: "dup", addressId: "acct"))
+        context.insert(Message(remoteId: "dup", addressId: "acct"))
+        try context.save()
+
+        let result = try await sut.upsertHeaders([dto("dup", subject: "Updated")], addressId: "acct")
+        XCTAssertTrue(result.insertedIds.isEmpty)
+        XCTAssertTrue(result.reachedKnownMessage)
+        XCTAssertTrue(try messages().contains { $0.subject == "Updated" })
+    }
 }

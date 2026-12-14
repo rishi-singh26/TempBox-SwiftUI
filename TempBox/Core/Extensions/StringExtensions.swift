@@ -90,6 +90,18 @@ extension String {
         return out
     }
 
+    /// A plain file name (no extension) made from untrusted text such as an email subject:
+    /// path separators and other reserved characters become "-", the length is capped,
+    /// and an empty or dots-only result falls back to `fallback`.
+    func sanitizedFileName(fallback: String = "message", maxLength: Int = 80) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
+        let cleaned = components(separatedBy: invalid).joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        let base = String(cleaned.prefix(maxLength))
+        if base.isEmpty || base.allSatisfy({ $0 == "." || $0 == "-" }) { return fallback }
+        return base
+    }
+
     func getInitials() -> String {
         let formatter = PersonNameComponentsFormatter()
         if let components = formatter.personNameComponents(from: self) {

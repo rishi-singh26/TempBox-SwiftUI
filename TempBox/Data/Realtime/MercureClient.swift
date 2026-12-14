@@ -41,6 +41,11 @@ struct MercureClient: Sendable {
         self.session = URLSession(configuration: config)
     }
 
+    /// For tests.
+    init(session: URLSession) {
+        self.session = session
+    }
+
     /// A finite stream: it ends (or throws) when the connection drops.
     /// Reconnection policy lives in RealtimeCoordinator, not here.
     /// `onOpen` is called once the hub has accepted the connection.

@@ -13,6 +13,7 @@ final class SyncEngineTests: XCTestCase {
     private var container: ModelContainer!
     private var server: FakeMailTM!
     private var sut: SyncEngine!
+    private var writer: MailboxWriter!
 
     override func setUp() async throws {
         container = try makeTestModelContainer()
@@ -21,7 +22,8 @@ final class SyncEngineTests: XCTestCase {
         await credentials.upsert(AccountCredentials(accountId: "acct", address: "a@test.io", password: "p", token: "tok"))
         let client = MailTMClient(session: server.makeSession(),
                                   limiter: RateLimiter(requestsPerSecond: 1000), credentials: credentials)
-        sut = SyncEngine(client: client, writer: MailboxWriter(modelContainer: container), report: { _, _ in })
+        writer = MailboxWriter(modelContainer: container)
+        sut = SyncEngine(client: client, writer: writer, report: { _, _ in })
     }
 
     private func ids(_ range: ClosedRange<Int>) -> [String] { range.reversed().map { "m\($0)" } }
@@ -78,5 +80,31 @@ final class SyncEngineTests: XCTestCase {
             for _ in 0..<5 { group.addTask { await self.sut.sync("acct") } }
         }
         XCTAssertLessThanOrEqual(server.count("GET /messages?page="), 2)
+    }
+
+    func testDeletingLocally_doesNotCauseAFullSync() async throws {
+        server.messageIds = ids(1...40)
+        await sut.sync("acct")
+
+        // The user deletes m5: the server loses it too.
+        _ = try await writer.delete(remoteId: "m5")
+        server.messageIds = ids(1...40).filter { $0 != "m5" }
+        server.clearLog()
+
+        await sut.sync("acct")
+        XCTAssertEqual(server.count("GET /messages?page="), 1, "An incremental sync reads one page")
+        XCTAssertEqual(try storedCount(), 39)
+        XCTAssertEqual(try storedCount(removed: true), 0)
+    }
+
+    func testDeletingOnAnotherDevice_stillTriggersFullSync() async throws {
+        server.messageIds = ids(1...40)
+        await sut.sync("acct")
+
+        server.messageIds = ids(1...40).filter { $0 != "m5" }    // deleted elsewhere, we did nothing
+        server.clearLog()
+        await sut.sync("acct")
+        XCTAssertGreaterThan(server.count("GET /messages?page="), 1)
+        XCTAssertEqual(try storedCount(removed: true), 1)
     }
 }

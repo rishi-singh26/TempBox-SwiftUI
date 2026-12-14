@@ -227,13 +227,7 @@ struct ShareMessageView: View {
 
     private func getFileNameFrom(ext: String) -> String {
         // The subject is sender-controlled: keep it a plain file name.
-        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
-        var base = (addressStore.selectedMessage?.subject ?? "")
-            .components(separatedBy: invalid).joined(separator: "-")
-            .trimmingCharacters(in: .whitespaces)
-        base = String(base.prefix(80))
-        if base.isEmpty || base.allSatisfy({ $0 == "." || $0 == "-" }) { base = "message" }
-        return "\(base)\(ext)"
+        "\((addressStore.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
     }
 }
 

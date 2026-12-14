@@ -186,6 +186,42 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertEqual(addressService.deleteAddressFromServerCallCount, 1)
     }
 
+    func testDeleteAddressFromServer_failure_returnsErrorAndKeepsSelection() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        addressService.deleteAddressFromServerResult = "Server error"
+        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
+        XCTAssertEqual(result, "Server error")
+        XCTAssertNotNil(sut.selectedMessage)
+    }
+
+    func testDeleteAddressFromServer_success_clearsSelectionOfThatAddress() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
+        XCTAssertNil(result)
+        XCTAssertNil(sut.selectedMessage)
+    }
+
+    func testDeleteAddressFromServer_success_keepsSelectionOfOtherAddresses() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        _ = await sut.deleteAddressFromServer(makeAddress(id: "someone-else"))
+        XCTAssertNotNil(sut.selectedMessage)
+    }
+
+    // MARK: - Error state
+
+    func testShowAndClearError() {
+        let sut = makeSUT()
+        sut.show(error: "Boom")
+        XCTAssertTrue(sut.showError)
+        XCTAssertEqual(sut.errorMessage, "Boom")
+        sut.clearError()
+        XCTAssertFalse(sut.showError)
+        XCTAssertNil(sut.errorMessage)
+    }
+
     // MARK: - permanentlyDelete
 
     func testPermanentlyDelete_delegatesToService() async {

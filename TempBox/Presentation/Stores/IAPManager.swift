@@ -88,7 +88,11 @@ class IAPManager: ObservableObject {
             }
         }
 
-        // Tips are non-consumable: anything not entitled any more was refunded or revoked.
+        applyEntitlements(unlockedIDs)
+    }
+
+    /// Tips are non-consumable: anything not entitled any more was refunded or revoked.
+    func applyEntitlements(_ unlockedIDs: [String]) {
         for id in productIDs {
             updateTipStatus(for: id, status: unlockedIDs.contains(id))
         }
