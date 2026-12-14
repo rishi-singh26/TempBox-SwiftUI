@@ -64,7 +64,7 @@ final class EmailHTMLTests: XCTestCase {
     // MARK: - Content policy
 
     func testContentSecurityPolicy_blocksEverythingExceptInlineStylesAndDataImages() {
-        let csp = EmailHTML.contentSecurityPolicy
+        let csp = EmailHTML.contentSecurityPolicy()
         XCTAssertTrue(csp.contains("Content-Security-Policy"))
         XCTAssertTrue(csp.contains("default-src 'none'"))
         XCTAssertTrue(csp.contains("img-src data:"))
@@ -72,6 +72,33 @@ final class EmailHTMLTests: XCTestCase {
                        "No remote origin may be allowed")
         XCTAssertFalse(csp.contains("script-src"))
         XCTAssertFalse(csp.contains("'unsafe-eval'"))
+    }
+
+    func testContentSecurityPolicy_defaultBlocksRemoteImages() {
+        XCTAssertEqual(EmailHTML.contentSecurityPolicy(), EmailHTML.contentSecurityPolicy(allowRemoteImages: false))
+        XCTAssertFalse(EmailHTML.contentSecurityPolicy().contains("img-src https:"))
+    }
+
+    func testContentSecurityPolicy_allowingImages_opensOnlyImagesToHTTPS() {
+        let csp = EmailHTML.contentSecurityPolicy(allowRemoteImages: true)
+        XCTAssertTrue(csp.contains("img-src https: data:"))
+        XCTAssertTrue(csp.contains("default-src 'none'"), "Everything else stays blocked")
+        XCTAssertFalse(csp.contains("script-src"))
+        XCTAssertFalse(csp.contains("http: "), "Plain http is not allowed")
+        XCTAssertFalse(csp.contains("*"))
+        // Fonts, styles and frames must not gain remote access.
+        XCTAssertTrue(csp.contains("font-src data:"))
+        XCTAssertTrue(csp.contains("style-src 'unsafe-inline'"))
+        XCTAssertFalse(csp.contains("frame-src"))
+    }
+
+    func testContentSecurityPolicy_isAValidMetaTagInBothModes() {
+        for allow in [false, true] {
+            let csp = EmailHTML.contentSecurityPolicy(allowRemoteImages: allow)
+            XCTAssertTrue(csp.hasPrefix("<meta http-equiv=\"Content-Security-Policy\" content=\""))
+            XCTAssertTrue(csp.hasSuffix("\">"))
+            XCTAssertEqual(csp.filter { $0 == "\"" }.count, 4, "Only the attribute quotes")
+        }
     }
 
     // MARK: - displayHTML

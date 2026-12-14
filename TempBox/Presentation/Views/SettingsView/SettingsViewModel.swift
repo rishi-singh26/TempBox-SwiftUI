@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 import Observation
 
 enum SettingPage {
+    case general
     case importPage
     case exportPage
     case appIconPage
@@ -22,8 +23,8 @@ enum SettingPage {
 
 @Observable
 class SettingsViewModel {
-    var selectedSetting: SettingPage = .importPage
-    var navigationStack: [SettingPage] = [.importPage]
+    var selectedSetting: SettingPage = .general
+    var navigationStack: [SettingPage] = [.general]
     var currentPointer: Int = 0
     var isNavigatingManually = true
 

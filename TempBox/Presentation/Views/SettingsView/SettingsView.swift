@@ -63,6 +63,8 @@ struct SettingsView: View {
             NavigationListBuilder()
         } detail: {
             switch settingsViewModel.selectedSetting {
+            case .general:
+                GeneralSettingsView()
             case .importPage:
                 ImportAddressesView()
             case .exportPage:
@@ -94,6 +96,10 @@ struct SettingsView: View {
             }
         })
         List(selection: selectionBinding) {
+            NavigationLink(value: SettingPage.general) {
+                Label("General", systemImage: "gearshape")
+            }
+            
             NavigationLink(value: SettingPage.importPage) {
                 Label("Import Addresses", systemImage: "square.and.arrow.down")
             }
@@ -149,6 +155,14 @@ struct SettingsView: View {
     private func IOSSettings() -> some View {
         let accentColor = appStore.accentColor(colorScheme: colorScheme)
         List {
+            Section {
+                NavigationLink {
+                    GeneralSettingsView()
+                } label: {
+                    Label("General", systemImage: "gearshape")
+                }
+            }
+            
             Section {
                 NavigationLink {
                     ImportAddressesView()

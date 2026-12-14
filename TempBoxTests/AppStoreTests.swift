@@ -47,6 +47,38 @@ final class AppStoreTests: XCTestCase {
         XCTAssertEqual(sut.webViewAppearence, WebViewColorScheme.dark.rawValue)
     }
 
+    // MARK: - Remote images
+
+    @MainActor
+    func testLoadRemoteImages_isOffByDefault() {
+        XCTAssertFalse(makeSUT().loadRemoteImages)
+    }
+
+    @MainActor
+    func testLoadRemoteImages_restoredFromDefaults() {
+        defaults.set(true, forKey: "loadRemoteImages")
+        XCTAssertTrue(makeSUT().loadRemoteImages)
+    }
+
+    @MainActor
+    func testLoadRemoteImages_changeIsPersisted() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        XCTAssertTrue(defaults.bool(forKey: "loadRemoteImages"))
+        XCTAssertTrue(makeSUT().loadRemoteImages, "A new launch sees the saved choice")
+        sut.loadRemoteImages = false
+        XCTAssertFalse(defaults.bool(forKey: "loadRemoteImages"))
+        XCTAssertFalse(makeSUT().loadRemoteImages)
+    }
+
+    @MainActor
+    func testLoadRemoteImages_doesNotAffectOtherSettings() {
+        let sut = makeSUT()
+        sut.webViewAppearence = WebViewColorScheme.dark.rawValue
+        sut.loadRemoteImages = true
+        XCTAssertEqual(makeSUT().webViewAppearence, WebViewColorScheme.dark.rawValue)
+    }
+
     @MainActor
     func testInit_selectedAccentColor_defaultsToFirst() {
         let sut = makeSUT()

@@ -70,4 +70,33 @@ final class SettingsViewModelTests: XCTestCase {
         sut.v2ImportData = ExportVersionTwo(addresses: [v2(id: "1", email: "one@test.io")])
         XCTAssertEqual(sut.getV2Addresses(addresses: []).count, 1)
     }
+
+    // MARK: - Navigation
+
+    func testDefaultSelection_isGeneral() {
+        let sut = SettingsViewModel()
+        XCTAssertEqual(sut.selectedSetting, .general)
+        XCTAssertEqual(sut.navigationStack, [.general])
+        XCTAssertTrue(sut.backButtonDisabled)
+        XCTAssertTrue(sut.forwardBtnDisabled)
+    }
+
+    func testNavigation_toAnotherPage_isRecordedAndCanGoBackToGeneral() {
+        let sut = SettingsViewModel()
+        sut.selectedSetting = .importPage
+        sut.handleNavigationChange(.general, .importPage)
+        XCTAssertEqual(sut.navigationStack, [.general, .importPage])
+        XCTAssertFalse(sut.backButtonDisabled)
+        sut.goBack()
+        XCTAssertEqual(sut.selectedSetting, .general)
+    }
+
+    func testNavigation_forwardAfterBack() {
+        let sut = SettingsViewModel()
+        sut.handleNavigationChange(.general, .importPage)
+        sut.goBack()
+        XCTAssertFalse(sut.forwardBtnDisabled)
+        sut.goForward()
+        XCTAssertEqual(sut.selectedSetting, .importPage)
+    }
 }

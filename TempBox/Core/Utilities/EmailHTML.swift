@@ -8,9 +8,12 @@
 import Foundation
 
 enum EmailHTML {
-    /// Emails are untrusted: no remote loads (images, fonts, frames), which also stops tracking pixels.
-    static let contentSecurityPolicy =
-        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">"#
+    /// Emails are untrusted: no scripts and no remote loads (fonts, frames, stylesheets).
+    /// Remote images, which can also track that an email was opened, are blocked unless the user allows them.
+    static func contentSecurityPolicy(allowRemoteImages: Bool = false) -> String {
+        let images = allowRemoteImages ? "img-src https: data:" : "img-src data:"
+        return #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; \#(images); style-src 'unsafe-inline'; font-src data:">"#
+    }
 
     /// The HTML part, or the plain-text part (escaped, in a `<pre>`) when the email has no HTML.
     static func displayHTML(html: String?, text: String?) -> String? {

@@ -21,7 +21,7 @@ struct MessageDetailWebView: View {
     
 
     private var processedHTML: String {
-        EmailHTML.contentSecurityPolicy + buildHTML()
+        EmailHTML.contentSecurityPolicy(allowRemoteImages: appStore.loadRemoteImages) + buildHTML()
     }
 
     private func buildHTML() -> String {
