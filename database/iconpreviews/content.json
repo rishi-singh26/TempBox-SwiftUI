@@ -1,5 +1,5 @@
 {
-  "iconCount": 14,
+  "iconCount": 21,
   "icons": [
     {
       "id": 1,
@@ -15,72 +15,114 @@
     },
     {
       "id": 3,
+      "name": "Ghost_DarkBlue",
+      "title": "Ghost Dark Blue",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Ghost_DarkBlue.png"
+    },
+    {
+      "id": 4,
+      "name": "Ghost_Blue",
+      "title": "Ghost Blue",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Ghost_Blue.png"
+    },
+    {
+      "id": 5,
+      "name": "Ghost_Orange",
+      "title": "Ghost Orange",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Ghost_Orange.png"
+    },
+    {
+      "id": 6,
+      "name": "Ghost_Red",
+      "title": "Ghost Red",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Ghost_Red.png"
+    },
+    {
+      "id": 7,
+      "name": "At_Blue",
+      "title": "At Blue",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/At_Blue.png"
+    },
+    {
+      "id": 8,
+      "name": "At_Orange",
+      "title": "At Orange",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/At_Orange.png"
+    },
+    {
+      "id": 9,
+      "name": "At_Red",
+      "title": "At Red",
+      "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/At_Red.png"
+    },
+    {
+      "id": 10,
       "name": "Envelope_Blue",
       "title": "Envelope Blue",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Envelope_Blue.png"
     },
     {
-      "id": 4,
+      "id": 11,
       "name": "Envelope_Orange",
       "title": "Envelope Orange",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Envelope_Orange.png"
     },
     {
-      "id": 5,
+      "id": 12,
       "name": "Envelope_Red",
       "title": "Envelope Red",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Envelope_Red.png"
     },
     {
-      "id": 6,
+      "id": 13,
       "name": "Pocket_Blue",
       "title": "Pocket Blue",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Pocket_Blue.png"
     },
     {
-      "id": 7,
+      "id": 14,
       "name": "Pocket_Orange",
       "title": "Pocket Orange",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Pocket_Orange.png"
     },
     {
-      "id": 8,
+      "id": 15,
       "name": "Pocket_Red",
       "title": "Pocket Red",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Pocket_Red.png"
     },
     {
-      "id": 9,
+      "id": 16,
       "name": "Box_Blue",
       "title": "Box Blue",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Box_Blue.png"
     },
     {
-      "id": 10,
+      "id": 17,
       "name": "Box_Orange",
       "title": "Box Orange",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Box_Orange.png"
     },
     {
-      "id": 11,
+      "id": 18,
       "name": "Box_Red",
       "title": "Box Red",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Box_Red.png"
     },
     {
-      "id": 12,
+      "id": 19,
       "name": "Email_Blue",
       "title": "Email Blue",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Email_Blue.png"
     },
     {
-      "id": 13,
+      "id": 20,
       "name": "Email_Orange",
       "title": "Email Orange",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Email_Orange.png"
     },
     {
-      "id": 14,
+      "id": 21,
       "name": "Email_Red",
       "title": "Email Red",
       "path": "https://raw.githubusercontent.com/rishi-singh26/TempBox-SwiftUI/refs/heads/database/database/iconpreviews/Email_Red.png"
