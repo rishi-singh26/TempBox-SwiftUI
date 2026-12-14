@@ -39,23 +39,11 @@ struct SettingsView: View {
 #endif
         }
         .accentColor(appStore.accentColor(colorScheme: colorScheme))
-        .alert("Alert", isPresented: $settingsViewModel.showArchAddrDeleteConf, actions: {
-            Button("Cancel", role: .cancel) {}
-            Button("Yes", role: .destructive) {
-                Task {
-                    await deleteArchivedAddresses()
-                }
-            }
-        }, message: {
-            Text("Are you sure you want to delete selected address\(settingsViewModel.selectedArchivedAddresses.count < 2 ? "" : "s")? This action is irreversible. Ones deleted, this address and the associated messages can not be restored.")
-        })
-        .alert("Alert", isPresented: $settingsViewModel.showErrorAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(settingsViewModel.errorMessage)
-        }
+#if os(macOS)
+        .modifier(SettingsAlerts(deleteArchivedAddresses: deleteArchivedAddresses))
+#endif
     }
-    
+
 #if os(macOS)
     @ViewBuilder
     private func MacOSSettings() -> some View {
@@ -165,12 +153,12 @@ struct SettingsView: View {
             
             Section {
                 NavigationLink {
-                    ImportAddressesView()
+                    withSettingsAlerts(ImportAddressesView())
                 } label: {
                     Label("Import Addresses", systemImage: "square.and.arrow.down")
                 }
                 NavigationLink {
-                    ExportAddressesView()
+                    withSettingsAlerts(ExportAddressesView())
                 } label: {
                     Label("Export Addresses", systemImage: "square.and.arrow.up")
                 }
@@ -178,7 +166,7 @@ struct SettingsView: View {
             
             Section {
                 NavigationLink {
-                    ArchiveView()
+                    withSettingsAlerts(ArchiveView())
                 } label: {
                     Label("Archived Addresses", systemImage: "archivebox")
                 }
@@ -230,6 +218,12 @@ struct SettingsView: View {
 #endif
     
 
+    /// On iOS the alerts must sit on the pushed page: an alert on this root view is not presented while a
+    /// child page is on screen, only after navigating back.
+    private func withSettingsAlerts<Content: View>(_ content: Content) -> some View {
+        content.modifier(SettingsAlerts(deleteArchivedAddresses: deleteArchivedAddresses))
+    }
+
     private func deleteArchivedAddresses() async {
         if settingsViewModel.selectedArchivedAddresses.isEmpty {
             settingsViewModel.showAlert(with: "Select addresses to delete.")
@@ -245,5 +239,29 @@ struct SettingsView: View {
         if failures > 0 {
             settingsViewModel.showAlert(with: "\(failures) address(es) could not be deleted from the server and were kept. Try again later.")
         }
+    }
+}
+
+/// The confirmation and error alerts shared by the settings pages.
+private struct SettingsAlerts: ViewModifier {
+    @Environment(SettingsViewModel.self) private var settingsViewModel
+    let deleteArchivedAddresses: () async -> Void
+
+    func body(content: Content) -> some View {
+        @Bindable var settingsViewModel = settingsViewModel
+        content
+            .alert("Alert", isPresented: $settingsViewModel.showArchAddrDeleteConf, actions: {
+                Button("Cancel", role: .cancel) {}
+                Button("Yes", role: .destructive) {
+                    Task { await deleteArchivedAddresses() }
+                }
+            }, message: {
+                Text("Are you sure you want to delete selected address\(settingsViewModel.selectedArchivedAddresses.count < 2 ? "" : "s")? This action is irreversible. Ones deleted, this address and the associated messages can not be restored.")
+            })
+            .alert("Alert", isPresented: $settingsViewModel.showErrorAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(settingsViewModel.errorMessage)
+            }
     }
 }

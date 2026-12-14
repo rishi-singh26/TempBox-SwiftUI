@@ -40,18 +40,22 @@ class FileService {
         }
     }
     
+    /// Largest import file accepted. Export files are a few KB.
+    static let maxImportFileSize = 5_000_000
+
     static func getFileContentsFromURL(url: URL) -> (Data?, String?, String) {
+        // Files outside the sandbox need the scope; files we can already read (e.g. in our container) return false.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            if url.startAccessingSecurityScopedResource() {
-                defer { url.stopAccessingSecurityScopedResource() }
-                
-                let data = try Data(contentsOf: url)
-                let content = try String(contentsOf: url, encoding: .utf8)
-                //                    let content = String(data: data, encoding: .utf8) // another way of getting the string
-                return (data, content, "Success")
-            } else {
-                return (nil, nil, "Could not access security-scoped resource.")
+            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxImportFileSize {
+                return (nil, nil, "The file is too large to be an export file.")
             }
+            let data = try Data(contentsOf: url)
+            guard let content = String(data: data, encoding: .utf8) else {
+                return (nil, nil, "The file is not valid UTF-8 text.")
+            }
+            return (data, content, "Success")
         } catch {
             return (nil, nil, "Failed to read file: \(error.localizedDescription)")
         }

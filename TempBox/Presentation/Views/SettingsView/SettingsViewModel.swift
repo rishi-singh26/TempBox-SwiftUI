@@ -51,7 +51,7 @@ class SettingsViewModel {
     func getV1Addresses(addresses: [Address]) -> [ExportVersionOneAddress] {
         return (v1ImportData?.addresses ?? []).filter { address in
             let idMatches = addresses.first(where: { existingAddress in
-                (address.id == existingAddress.id || address.authenticatedUser.account.address == existingAddress.address) && !existingAddress.isDeleted
+                (address.id == existingAddress.id || address.authenticatedUser.account.address.lowercased() == existingAddress.address.lowercased()) && !existingAddress.isDeleted
             })
             return idMatches == nil
         }
@@ -61,7 +61,7 @@ class SettingsViewModel {
     func getV2Addresses(addresses: [Address]) -> [ExportVersionTwoAddress] {
         return (v2ImportData?.addresses ?? []).filter { address in
             let idMatches = addresses.first(where: { existingAddress in
-                (address.id == existingAddress.id || address.email == existingAddress.address) && !existingAddress.isDeleted
+                (address.id == existingAddress.id || address.email.lowercased() == existingAddress.address.lowercased()) && !existingAddress.isDeleted
             })
             return idMatches == nil
         }
@@ -104,7 +104,9 @@ class SettingsViewModel {
             return
         }
 
-        let exportData = ExportVersionTwo(addresses: Array(selectedExportAddresses).map({ address in
+        let exportData = ExportVersionTwo(addresses: selectedExportAddresses.sorted {
+            $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.address < $1.address
+        }.map({ address in
             ExportVersionTwoAddress(
                 addressName: address.name,
                 id: address.id,
@@ -136,18 +138,18 @@ class SettingsViewModel {
             isExportingCSVFile = true
         }
 
-        selectedExportAddresses = []
     }
 
     func handleExport(_ result: Result<URL, any Error>) -> Void {
-        var message = ""
         switch result {
         case .success:
-            message = "Exported successfully"
-        case .failure:
-            message = "Export failed"
+            selectedExportAddresses = []
+            showAlert(with: "Exported successfully")
+        case .failure(let error):
+            // Dismissing the save panel is not a failure; keep the selection so the user can try again.
+            if (error as? CocoaError)?.code == .userCancelled { return }
+            showAlert(with: "Export failed: \(error.localizedDescription)")
         }
-        showAlert(with: message)
     }
 
 
@@ -192,6 +194,11 @@ class SettingsViewModel {
 
         if v1Data == nil && v2Data == nil {
             showAlert(with: message)
+        } else {
+            let skipped = (v1Data?.skippedCount ?? 0) + (v2Data?.skippedCount ?? 0)
+            if skipped > 0 {
+                showAlert(with: "\(skipped) invalid or duplicate \(skipped == 1 ? "entry was" : "entries were") skipped.")
+            }
         }
 
         importDataVersion = v1Data?.version ?? v2Data?.version ?? nil

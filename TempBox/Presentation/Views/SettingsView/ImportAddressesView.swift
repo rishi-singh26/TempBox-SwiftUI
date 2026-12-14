@@ -32,7 +32,7 @@ struct ImportAddressesView: View {
             if settingsViewModel.importDataVersion != nil {
                 if settingsViewModel.importDataVersion == ExportVersionOne.staticVersion {
                     let v1Addresses = settingsViewModel.getV1Addresses(addresses: addresses)
-                    if v1Addresses.isEmpty {} else {
+                    if v1Addresses.isEmpty { NothingToImportView() } else {
                         List(
                             v1Addresses,
                             id: \.self,
@@ -55,7 +55,7 @@ struct ImportAddressesView: View {
                     }
                 } else if settingsViewModel.importDataVersion == ExportVersionTwo.staticVersion {
                     let v2Addresses = settingsViewModel.getV2Addresses(addresses: addresses)
-                    if v2Addresses.isEmpty {} else {
+                    if v2Addresses.isEmpty { NothingToImportView() } else {
                         List(
                             settingsViewModel.getV2Addresses(addresses: addresses),
                             id: \.self,
@@ -63,7 +63,10 @@ struct ImportAddressesView: View {
                         ) { address in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(address.ifNameElseAddress)
+                                    HStack {
+                                        Text(address.ifNameElseAddress)
+                                        if address.isArchived { ArchivedBadge() }
+                                    }
                                     Text(address.ifNameThenAddress)
                                         .font(.caption.bold())
                                     if let safeErrMess = settingsViewModel.errorDict[address.id] {
@@ -78,19 +81,21 @@ struct ImportAddressesView: View {
                     }
                 }
             } else {
-                Button(action: {
-                    settingsViewModel.pickFileForImport()
-                }) {
-                    Text("Choose File")
-                        .font(.title3)
-                        .foregroundColor(.blue)
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 15)
-                        .background(Color.blue.opacity(0.2))
-                        .cornerRadius(10)
-                        .padding(.vertical, 10)
+                ContentUnavailableView {
+                    Label("Import Addresses", systemImage: "square.and.arrow.down")
+                } description: {
+                    Text("Choose a TempBox export file (.txt, .json or .csv) to import your addresses.")
+                } actions: {
+                    Button {
+                        settingsViewModel.pickFileForImport()
+                    } label: {
+                        Label("Choose File", systemImage: "text.document")
+                            .fontWeight(.semibold)
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                    }
+                    .prominentGlassButtonStyle()
                 }
-                .buttonStyle(.plain)
             }
         }
         .environment(\.editMode, .constant(.active))
@@ -122,7 +127,7 @@ struct ImportAddressesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(
             isPresented: $settingsViewModel.isPickingFile,
-            allowedContentTypes: [.plainText, .json],
+            allowedContentTypes: [.plainText, .json, .commaSeparatedText],
             allowsMultipleSelection: false
         ) { result in
             settingsViewModel.importData(from: result)
@@ -161,7 +166,7 @@ struct ImportAddressesView: View {
         .navigationTitle("Import Addresses")
         .fileImporter(
             isPresented: $settingsViewModel.isPickingFile,
-            allowedContentTypes: [.plainText, .json],
+            allowedContentTypes: [.plainText, .json, .commaSeparatedText],
             allowsMultipleSelection: false
         ) { result in
             settingsViewModel.importData(from: result)
@@ -219,8 +224,11 @@ struct ImportAddressesView: View {
                         }))
                         .toggleStyle(.checkbox)
                         VStack(alignment: .leading) {
-                            Text(address.ifNameElseAddress)
-                                .font(.body)
+                            HStack {
+                                Text(address.ifNameElseAddress)
+                                    .font(.body)
+                                if address.isArchived { ArchivedBadge() }
+                            }
                             Text(address.ifNameThenAddress)
                                 .font(.caption)
                         }
@@ -257,67 +265,55 @@ struct ImportAddressesView: View {
     }
 #endif
     
+    /// Imports the selected addresses. The service decides about duplicates, so every failure is reported.
+    /// Addresses that failed stay selected so the user can retry them.
     private func importAddresses(completion: @escaping ([String: String]) -> Void) async {
         var errorMap: [String: String] = [:]
-        
+
         if settingsViewModel.importDataVersion == ExportVersionOne.staticVersion {
-            let addresses = settingsViewModel.selectedV1Addresses
-            if addresses.isEmpty {
-                completion([:])
-                return
-            }
-            
-            await withTaskGroup(of: (String, String?)?.self) { group in
-                for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.authenticatedUser.account.address) })
-                    
-                    if existingAddressIndex == nil { // dont allow duplicate address addition
-                        group.addTask {
-                            let (status, message) = await self.addressStore.loginAndSave(v1Address: address)
-                            return status ? nil : (address.id, message)
-                        }
+            let selected = settingsViewModel.selectedV1Addresses
+            guard !selected.isEmpty else { return completion([:]) }
+
+            await withTaskGroup(of: (String, String?).self) { group in
+                for address in selected {
+                    group.addTask {
+                        let (status, message) = await self.addressStore.loginAndSave(v1Address: address)
+                        return (address.id, status ? nil : message)
                     }
                 }
-
-                for await result in group {
-                    if let (id, message) = result {
-                        errorMap[id] = message
-                    }
+                for await (id, message) in group {
+                    if let message { errorMap[id] = message }
                 }
             }
-
-            settingsViewModel.selectedV1Addresses.removeAll()
-
-            completion(errorMap)
+            settingsViewModel.selectedV1Addresses = selected.filter { errorMap[$0.id] != nil }
         } else if settingsViewModel.importDataVersion == ExportVersionTwo.staticVersion {
-            let addresses = settingsViewModel.selectedV2Addresses
-            if addresses.isEmpty {
-                completion([:])
-                return
-            }
+            let selected = settingsViewModel.selectedV2Addresses
+            guard !selected.isEmpty else { return completion([:]) }
 
-            await withTaskGroup(of: (String, String?)?.self) { group in
-                for address in addresses {
-                    let existingAddressIndex = self.addresses.firstIndex(where: { ($0.id == address.id || $0.address == address.email) })
-
-                    if existingAddressIndex == nil { // dont allow duplicate address addition
-                        group.addTask {
-                            let (status, message) = await self.addressStore.loginAndSave(v2Address: address)
-                            return status ? nil : (address.id, message)
-                        }
+            await withTaskGroup(of: (String, String?).self) { group in
+                for address in selected {
+                    group.addTask {
+                        let (status, message) = await self.addressStore.loginAndSave(v2Address: address)
+                        return (address.id, status ? nil : message)
                     }
                 }
-                
-                for await result in group {
-                    if let (id, message) = result {
-                        errorMap[id] = message
-                    }
+                for await (id, message) in group {
+                    if let message { errorMap[id] = message }
                 }
             }
-            
-            settingsViewModel.selectedV2Addresses.removeAll()
-            
-            completion(errorMap)
+            settingsViewModel.selectedV2Addresses = selected.filter { errorMap[$0.id] != nil }
         }
+        completion(errorMap)
+    }
+}
+
+/// Shown after a file is loaded when every address in it is already in TempBox (or was just imported).
+private struct NothingToImportView: View {
+    var body: some View {
+        ContentUnavailableView(
+            "Nothing to Import",
+            systemImage: "checkmark.circle",
+            description: Text("All addresses in this file are already in TempBox.")
+        )
     }
 }
