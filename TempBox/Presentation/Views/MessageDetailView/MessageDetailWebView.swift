@@ -13,10 +13,7 @@ struct MessageDetailWebView: View {
     @Environment(AppStore.self) private var appStore
     
     var message: Message
-    
-    var html: String {
-        message.html?.first ?? ""
-    }
+    var html: String
     
     var body: some View {
         WebView(html: processedHTML, appearance: emailColorScheme, controller: webViewController)
@@ -111,11 +108,11 @@ struct MessageDetailWebView: View {
         let header: String
         let subHeader: String
         
-        if let name = message.fromName, !name.isEmpty {
-            header = name
-            subHeader = message.fromAddress
+        if !message.senderName.isEmpty {
+            header = message.senderName
+            subHeader = message.senderAddress
         } else {
-            header = message.fromAddress
+            header = message.senderAddress
             subHeader = ""
         }
         

@@ -8,49 +8,43 @@ Keep your replies extremely concise and focus on conveying the key information. 
 
 TempBox is a disposable email generator app for iOS, macOS, and iPadOS that uses the [mail.tm](https://mail.tm) service as its backend. Users can create temporary email addresses, receive messages, and manage them across platforms.
 
-- **Platforms:** iOS 18+, macOS 14+, iPadOS 17+
+- **Platforms:** iOS 18+, iPadOS 18+, macOS 15+
 - **No external dependencies** — uses only native Apple frameworks (SwiftUI, SwiftData, StoreKit, WebKit, BackgroundTasks)
 
 ## Build & Development
 
-This is an Xcode project — there are no CLI build scripts or test runners. Development is done via Xcode.
+This is an Xcode project; `xcodebuild -scheme TempBox` works for build and test.
 
 - **Build:** Open `TempBox.xcodeproj` in Xcode and build with ⌘B
-- **Run Tests:** ⌘U in Xcode, or target `TempBoxTests` / `TempBoxUITests` — note these targets currently contain only stub/empty test cases, no real coverage exists
+- **Run Tests:** ⌘U, or `-only-testing:TempBoxTests`. The test host uses an in-memory store. Use `-parallel-testing-enabled NO` to run on the simulator you name. `TempBoxUITests` are stubs.
 - **StoreKit Testing:** Use `TempBox.storekit` configuration for local IAP testing
 
 ## Architecture
 
-The app uses MVVM with SwiftUI and SwiftData for persistence.
-
-### Data Flow
+SwiftUI + SwiftData. Views read, actors write.
 
 ```
-mail.tm REST API
-    → MailTMService (HTTP layer, async/await)
-    → AddressesController (business logic, owns SwiftData context)
-    → SwiftData (local SQLite via ModelContainer)
-    → Views via @EnvironmentObject / @Query
+mail.tm REST + Mercure (SSE)
+    → MailTMClient / MercureClient
+    → SyncEngine, RealtimeCoordinator (actors)
+    → MailboxWriter (actor, own queue) — the only writer of server data
+    → SwiftData → @Query in views
+User actions → AddressStore → MailActions (optimistic, rolls back) / AddressService
 ```
 
-### Key Controllers (injected as `@EnvironmentObject`)
+- `AppEnvironment` builds the data layer; `AddressStore` is the facade views use.
+- `AppStore`: theme, onboarding, iPhone navigation path. `IAPManager`, `RemoteDataManager`: purchases, remote config.
+- Only ids and Sendable DTOs cross actors, never `@Model` objects.
+- All REST calls go through `MailTMClient` (rate limit 7/s, 401 token refresh).
+- Live updates run in the foreground only: SSE for up to 12 addresses, 60 s polling for the rest. No background refresh or notifications.
 
-| Controller | Role |
-|---|---|
-| `AddressesController` | Core: fetches/syncs addresses and messages, manages SwiftData upserts |
-| `AppController` | Global UI state: accent color, onboarding, navigation path |
-| `MailTMService` | All HTTP calls to mail.tm API (auth, accounts, messages, attachments) |
-| `IAPManager` | StoreKit 2 in-app purchases for premium features |
-| `RemoteDataManager` | Fetches GitHub-hosted remote config (update notices, icon preview data) |
+### SwiftData (`TempBoxSchemaV5`, two stores, one container)
 
-`AddressesController` is the heaviest file — it coordinates between `MailTMService` and SwiftData, handles upsert logic, and drives message fetch cycles. All controllers are `@MainActor` and use `async/await` throughout.
-
-### SwiftData Models
-
-- `Address` — persisted email account; schema is at **V4** (`AddressMigrationPlan` has 3 migration stages: V1→V2, V2→V3, V3→V4)
-- `Message` — email entity with a many-to-one relationship to `Address` (cascade delete)
-- `Folder` — organizational container with a one-to-many relationship to `Address` (nullify on delete)
-- Add new schema versions to `AddressMigrationPlan.swift` when changing model fields
+- `default.store` (CloudKit): `Address`, `Folder` — keep CloudKit-safe (defaults, optional relationships, no `#Unique`).
+- `mailbox.store` (local cache): `Message` (list row; `addressId` string, no relationship), `MessageBody`, `MailboxState` (unread counts).
+- Batch `delete(model:where:)` fails on `Message` (body relationship); delete object by object.
+- `TempBoxMigrationPlan` extends `AddressMigrationPlan`. V4.1 → V5 stages messages in a file, imported by `LegacyMessageImporter`.
+- `Attachment` is only for old schema versions; views use `AttachmentInfo`.
 
 ### Navigation
 
@@ -58,6 +52,7 @@ mail.tm REST API
 - **iPad:** `NavigationSplitView` (.doubleColumn)
 - **Mac:** `NavigationSplitView` (3-column)
 - Platform-specific UI uses `#if os(iOS)` / `#if os(macOS)` throughout
+- Message lists use `PagedMessagesList` (database filter/sort, 100 per page)
 - A special `Address` with `id == KUnifiedInboxId` represents the unified inbox view (all addresses aggregated)
 
 ### View Organization
@@ -69,10 +64,6 @@ Shared UI components live in `Shared/Views/`. Reusable utilities (file I/O, base
 ### Import/Export & Legacy Migration
 
 `ContentView` runs a one-time migration from the legacy Flutter-era data format on first launch. `ImportExport.swift` defines the versioned export schemas (`ExportVersionOne`, `ExportVersionTwo`). `ImportExportService` handles encode/decode.
-
-### Background Email Service
-
-Background email service is planned but **not yet implemented** — no source files exist for it yet, though the entitlements and background task identifiers are already configured in the project.
 
 ### Premium Features (IAP)
 

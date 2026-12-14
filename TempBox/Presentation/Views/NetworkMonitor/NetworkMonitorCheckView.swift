@@ -34,16 +34,13 @@ struct NetworkMonitorCheckView: View {
 }
 
 #Preview {
-    let schema = Schema([Address.self, Folder.self])
-    let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: schema, configurations: [config])
-    let ctx = container.mainContext
-    let networkService = MailTMNetworkService()
-    let addressRepo = AddressRepository(modelContext: ctx)
-    let messageRepo = MessageRepository(modelContext: ctx)
-    let addressService = AddressService(repository: addressRepo, networkService: networkService)
-    let messageService = MessageService(repository: messageRepo, networkService: networkService)
-    let addressStore = AddressStore(addressService: addressService, messageService: messageService, networkMonitor: NetworkMonitor())
+    let container = try! PersistenceController.makeContainer(inMemory: true)
+    let environment = AppEnvironment(container: container)
+    let addressService = AddressService(repository: AddressRepository(modelContext: container.mainContext),
+                                        client: environment.client, credentials: environment.credentials,
+                                        writer: environment.writer)
+    let addressStore = AddressStore(environment: environment, addressService: addressService,
+                                    networkMonitor: NetworkMonitor())
 
     NetworkMonitorCheckView()
         .environment(addressStore)

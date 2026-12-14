@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct MessageDetailView: View {
     @Environment(AddressStore.self) private var addressStore
@@ -15,8 +16,8 @@ struct MessageDetailView: View {
     @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
-        if let safeAddress = addressStore.selectedAddress, let safeMessage = addressStore.selectedMessage {
-            MessageViewBuilder(message: safeMessage, address: safeAddress)
+        if addressStore.selectedAddress != nil, let safeMessage = addressStore.selectedMessage {
+            MessageViewBuilder(message: safeMessage)
         } else {
             if addressStore.selectedAddress == nil {
                 Text("Please select a address")
@@ -27,22 +28,13 @@ struct MessageDetailView: View {
     }
 
     @ViewBuilder
-    private func MessageViewBuilder(message: Message, address: Address) -> some View {
+    private func MessageViewBuilder(message: Message) -> some View {
         @Bindable var messageDetailController = messageDetailController
         @Bindable var appStore = appStore
         let accentColor = appStore.accentColor(colorScheme: colorScheme)
         VStack(alignment: .leading, spacing: 0) {
-            if let selectedMessage = addressStore.selectedMessage,
-               selectedMessage.html != nil,
-               selectedMessage.id == message.id {
-                MessageDetailWebView(message: message)
-            }
-            else {
-                Spacer()
-            }
-            if addressStore.loadingCompleteMessage {
-                EmptyView()
-            }
+            MessageContentView(message: message)
+                .id(message.remoteId)
         }
         .background(Color(hex: emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"))
         .sheet(isPresented: $messageDetailController.showMessageInfoSheet, content: {
@@ -50,7 +42,7 @@ struct MessageDetailView: View {
                 .sheetAppearanceSetup(tint: accentColor)
         })
         .sheet(isPresented: $messageDetailController.showAttachmentsSheet, content: {
-            AttachemntListView(address: address, message: message)
+            AttachemntListView(message: message)
                 .sheetAppearanceSetup(tint: accentColor)
         })
         .sheet(isPresented: $messageDetailController.showShareEmailSheet, content: {
@@ -64,8 +56,7 @@ struct MessageDetailView: View {
             ToolbarItemGroup {
                 if let selectedMessage = addressStore.selectedMessage,
                    selectedMessage.id == message.id,
-                   selectedMessage.hasAttachments,
-                   (selectedMessage.attachments?.isEmpty ?? true) == false {
+                   selectedMessage.hasAttachments {
                     Button("Show attachments", systemImage: "paperclip") {
                         messageDetailController.showAttachmentsSheet = true
                     }
@@ -108,6 +99,36 @@ struct MessageDetailView: View {
             return .light
         case .system:
             return colorScheme
+        }
+    }
+}
+
+/// The only part of the detail screen that loads the message body.
+private struct MessageContentView: View {
+    @Environment(AddressStore.self) private var addressStore
+
+    let message: Message
+    @Query private var bodies: [MessageBody]
+
+    init(message: Message) {
+        self.message = message
+        let id = message.remoteId
+        _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
+    }
+
+    var body: some View {
+        Group {
+            if let html = bodies.first?.htmlString {
+                MessageDetailWebView(message: message, html: html)
+            } else {
+                Spacer()
+            }
+            if addressStore.loadingCompleteMessage {
+                EmptyView()
+            }
+        }
+        .task {
+            await addressStore.fetchCompleteMessage(of: message)
         }
     }
 }

@@ -29,6 +29,9 @@ final class AppStoreTests: XCTestCase {
         AppStore(defaults: defaults)
     }
 
+    @MainActor private var onboardingKey: String { makeSUT().SeenOnBoardingViewKey }
+    @MainActor private var disclaimerKey: String { makeSUT().SeenDisclaimerViewKey }
+
     // MARK: - Init defaults
 
     @MainActor
@@ -157,7 +160,7 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testPrfomrOnbordingCheck_seenOnBoardingFalse_setsShowOnboardingTrue() async {
-        defaults.set(false, forKey: "seenOnBoardingView")
+        defaults.set(false, forKey: onboardingKey)
         let sut = makeSUT()
         await sut.prfomrOnbordingCheck()
         XCTAssertTrue(sut.showOnboarding)
@@ -165,7 +168,7 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testPrfomrOnbordingCheck_seenOnBoardingTrue_doesNotShowOnboarding() async {
-        defaults.set(true, forKey: "seenOnBoardingView")
+        defaults.set(true, forKey: onboardingKey)
         let sut = makeSUT()
         await sut.prfomrOnbordingCheck()
         XCTAssertFalse(sut.showOnboarding)
@@ -173,12 +176,12 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testHideOnboardingSheet_setsSeenInDefaultsAndHidesSheet() {
-        defaults.set(false, forKey: "seenOnBoardingView")
+        defaults.set(false, forKey: onboardingKey)
         let sut = makeSUT()
         sut.showOnboarding = true
         sut.hideOnboardingSheet()
         XCTAssertFalse(sut.showOnboarding)
-        XCTAssertTrue(defaults.bool(forKey: "seenOnBoardingView"),
+        XCTAssertTrue(defaults.bool(forKey: onboardingKey),
                       "seenOnBoardingView should be persisted to defaults")
     }
     
@@ -186,7 +189,7 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testPrfomrDisclaimerCheck_seenDisclaimerFalse_setsShowDisclaimerTrue() async {
-        defaults.set(false, forKey: "seenDisclaimerView")
+        defaults.set(false, forKey: disclaimerKey)
         let sut = makeSUT()
         await sut.performDisclaimerCheck()
         XCTAssertTrue(sut.showDisclaimer)
@@ -194,7 +197,7 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testPrfomrDisclaimerCheck_seenDisclaimerFalse_doesNotShowDisclaimer() async {
-        defaults.set(true, forKey: "seenDisclaimerView")
+        defaults.set(true, forKey: disclaimerKey)
         let sut = makeSUT()
         await sut.performDisclaimerCheck()
         XCTAssertFalse(sut.showDisclaimer)
@@ -202,12 +205,12 @@ final class AppStoreTests: XCTestCase {
 
     @MainActor
     func testHideDisclaimerSheet_setsSeenInDefaultsAndHidesSheet() {
-        defaults.set(false, forKey: "seenDisclaimerView")
+        defaults.set(false, forKey: disclaimerKey)
         let sut = makeSUT()
         sut.showDisclaimer = true
         sut.hideDisclaimerSheet()
         XCTAssertFalse(sut.showDisclaimer)
-        XCTAssertTrue(defaults.bool(forKey: "seenDisclaimerView"),
+        XCTAssertTrue(defaults.bool(forKey: disclaimerKey),
                       "seenDisclaimerView should be persisted to defaults")
     }
 

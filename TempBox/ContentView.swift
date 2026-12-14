@@ -153,7 +153,7 @@ extension ContentView {
                 }
             } label: {
                 if let message = addressStore.selectedMessage {
-                    Label(message.seen ? "Mark as unread" : "Mark as read", systemImage: message.seen ? "envelope.badge" : "envelope.open")
+                    Label(message.isSeen ? "Mark as unread" : "Mark as read", systemImage: message.isSeen ? "envelope.badge" : "envelope.open")
                 } else {
                     Label("Mark as read/unread", systemImage: "envelope.badge")
                 }

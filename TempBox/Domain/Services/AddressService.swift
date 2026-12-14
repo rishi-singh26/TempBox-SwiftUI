@@ -10,11 +10,46 @@ import Foundation
 @MainActor
 final class AddressService: AddressServiceProtocol {
     private let repository: any AddressRepositoryProtocol
-    private let networkService: any MailTMNetworkServiceProtocol
+    private let client: MailTMClient
+    private let credentials: CredentialStore
+    private let writer: MailboxWriter
 
-    init(repository: any AddressRepositoryProtocol, networkService: any MailTMNetworkServiceProtocol) {
+    init(repository: any AddressRepositoryProtocol, client: MailTMClient,
+         credentials: CredentialStore, writer: MailboxWriter) {
         self.repository = repository
-        self.networkService = networkService
+        self.client = client
+        self.credentials = credentials
+        self.writer = writer
+    }
+
+    // MARK: - Server accounts
+
+    func fetchDomains() async throws -> [DomainDTO] {
+        try await client.domains().members
+    }
+
+    /// Logs in and returns the account with its token.
+    func signIn(address: String, password: String) async throws -> (AccountDTO, String) {
+        let token = try await client.token(address: address, password: password)
+        await credentials.upsert(AccountCredentials(accountId: token.id, address: address,
+                                                    password: password, token: token.token))
+        return (try await client.account(token.id), token.token)
+    }
+
+    /// Creates the account on the server, then logs in.
+    func register(address: String, password: String) async throws -> (AccountDTO, String) {
+        _ = try await client.createAccount(address: address, password: password)
+        return try await signIn(address: address, password: password)
+    }
+
+    func registerRandom() async throws -> (AccountDTO, String, password: String) {
+        guard let domain = try await fetchDomains().first(where: { $0.isActive && !$0.isPrivate }) else {
+            throw MailTMError.notFound
+        }
+        let password = String.generatePassword(of: 12, useUpperCase: true, useNumbers: true, useSpecialCharacters: true)
+        let (account, token) = try await register(address: "\(String.generateUsername())@\(domain.domain)",
+                                                  password: password)
+        return (account, token, password)
     }
 
     // MARK: - Read
@@ -31,15 +66,15 @@ final class AddressService: AddressServiceProtocol {
 
     // MARK: - Create
 
-    func addAddress(account: Account, token: String, password: String, name: String, folder: Folder?) async {
+    func addAddress(account: AccountDTO, token: String, password: String, name: String, folder: Folder?) async {
         let newAddress = Address(
             id: account.id,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name,
             address: account.address,
             quota: account.quota,
             used: account.used,
-            createdAt: account.createdAtDate,
-            updatedAt: account.updatedAtDate,
+            createdAt: account.createdAt,
+            updatedAt: account.updatedAt,
             token: token,
             password: password,
             folder: folder
@@ -66,7 +101,7 @@ final class AddressService: AddressServiceProtocol {
             password: v1Address.password
         )
         do {
-            let tokenData = try await networkService.authenticate(
+            let tokenData = try await client.token(
                 address: v1Address.authenticatedUser.account.address,
                 password: v1Address.password
             )
@@ -93,13 +128,12 @@ final class AddressService: AddressServiceProtocol {
             password: v2Address.password
         )
         do {
-            let tokenData = try await networkService.authenticate(address: v2Address.email, password: v2Address.password)
-            let accountData = try await networkService.fetchAccount(id: tokenData.id, token: tokenData.token)
-            newAddress.token = tokenData.token
+            let (accountData, token) = try await signIn(address: v2Address.email, password: v2Address.password)
+            newAddress.token = token
             newAddress.quota = accountData.quota
             newAddress.used = accountData.used
-            newAddress.createdAt = accountData.createdAtDate
-            newAddress.updatedAt = accountData.updatedAtDate
+            newAddress.createdAt = accountData.createdAt
+            newAddress.updatedAt = accountData.updatedAt
             repository.insert(newAddress)
             repository.save()
             return (true, "Success")
@@ -112,7 +146,7 @@ final class AddressService: AddressServiceProtocol {
 
     func loginAndRestore(_ address: Address) async -> (Bool, String) {
         do {
-            let tokenData = try await networkService.authenticate(address: address.address, password: address.password)
+            let tokenData = try await client.token(address: address.address, password: address.password)
             address.token = tokenData.token
             await toggleArchiveStatus(address)
             return (true, "Success")
@@ -146,8 +180,10 @@ final class AddressService: AddressServiceProtocol {
             permanentlyDelete(address)
             return
         }
+        await credentials.upsert(AccountCredentials(accountId: address.id, address: address.address,
+                                                    password: address.password, token: token))
         do {
-            try await networkService.deleteAccount(id: address.id, token: token)
+            try await client.deleteAccount(address.id)
         } catch {
             // Best-effort server delete — always clean up locally
         }
@@ -155,7 +191,12 @@ final class AddressService: AddressServiceProtocol {
     }
 
     func permanentlyDelete(_ address: Address) {
+        let accountId = address.id
         repository.delete(address)
         repository.save()
+        Task {
+            await credentials.remove(accountId: accountId)
+            try? await writer.deleteAll(addressId: accountId)
+        }
     }
 }

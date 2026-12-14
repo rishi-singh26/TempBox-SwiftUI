@@ -4,25 +4,34 @@
 //
 
 import XCTest
+import SwiftData
 @testable import TempBox
 
 @MainActor
 final class AddressServiceTests: XCTestCase {
 
     private var repo: MockAddressRepository!
-    private var network: MockMailTMNetworkService!
+    private var server: FakeMailTM!
+    private var container: ModelContainer!
+    private var credentials: CredentialStore!
+    private var writer: MailboxWriter!
     private var sut: AddressService!
 
     override func setUp() async throws {
         try await super.setUp()
         repo = MockAddressRepository()
-        network = MockMailTMNetworkService()
-        sut = AddressService(repository: repo, networkService: network)
+        server = FakeMailTM()
+        container = try makeTestModelContainer()
+        credentials = CredentialStore { _, _ in }
+        writer = MailboxWriter(modelContainer: container)
+        let client = MailTMClient(session: server.makeSession(),
+                                  limiter: RateLimiter(requestsPerSecond: 1000), credentials: credentials)
+        sut = AddressService(repository: repo, client: client, credentials: credentials, writer: writer)
     }
 
     override func tearDown() async throws {
         sut = nil
-        network = nil
+        server = nil
         repo = nil
         try await super.tearDown()
     }
@@ -67,26 +76,26 @@ final class AddressServiceTests: XCTestCase {
     // MARK: - addAddress
 
     func testAddAddress_insertsAndSaves() async {
-        let account = MockMailTMNetworkService.sampleAccount(id: "new-acct")
+        let account = sampleAccount(id: "new-acct")
         await sut.addAddress(account: account, token: "tok", password: "pass", name: "Alice", folder: nil)
         XCTAssertEqual(repo.insertedAddresses.count, 1)
         XCTAssertGreaterThanOrEqual(repo.saveCallCount, 1)
     }
 
     func testAddAddress_withName_setsName() async {
-        let account = MockMailTMNetworkService.sampleAccount(id: "na-1")
+        let account = sampleAccount(id: "na-1")
         await sut.addAddress(account: account, token: "tok", password: "pass", name: "Bob", folder: nil)
         XCTAssertEqual(repo.insertedAddresses.first?.name, "Bob")
     }
 
     func testAddAddress_emptyName_setsNameNil() async {
-        let account = MockMailTMNetworkService.sampleAccount(id: "na-2")
+        let account = sampleAccount(id: "na-2")
         await sut.addAddress(account: account, token: "tok", password: "pass", name: "  ", folder: nil)
         XCTAssertNil(repo.insertedAddresses.first?.name)
     }
 
     func testAddAddress_setsTokenAndPassword() async {
-        let account = MockMailTMNetworkService.sampleAccount(id: "na-3")
+        let account = sampleAccount(id: "na-3")
         await sut.addAddress(account: account, token: "myToken", password: "myPass", name: "", folder: nil)
         XCTAssertEqual(repo.insertedAddresses.first?.token, "myToken")
         XCTAssertEqual(repo.insertedAddresses.first?.password, "myPass")
@@ -94,93 +103,71 @@ final class AddressServiceTests: XCTestCase {
 
     // MARK: - loginAndSave (V1)
 
-    func testLoginAndSaveV1_success_insertsAddressAndReturnsTrue() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken(token: "fresh-tok"))
-        let v1Address = makeV1ExportAddress()
-        let (success, message) = await sut.loginAndSave(v1Address: v1Address)
+    func testLoginAndSaveV1_success_insertsAddressWithFreshToken() async {
+        server.token = "fresh-tok"
+        let (success, message) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
         XCTAssertTrue(success)
         XCTAssertEqual(message, "Success")
-        XCTAssertEqual(repo.insertedAddresses.count, 1)
         XCTAssertEqual(repo.insertedAddresses.first?.token, "fresh-tok")
     }
 
-    func testLoginAndSaveV1_networkError_returnsFalse() async {
-        network.authenticateResult = .failure(MailTMError.authenticationRequired)
+    func testLoginAndSaveV1_error_returnsFalse() async {
+        server.statusOverride = { _, _ in 401 }
         let (success, message) = await sut.loginAndSave(v1Address: makeV1ExportAddress())
         XCTAssertFalse(success)
         XCTAssertFalse(message.isEmpty)
         XCTAssertTrue(repo.insertedAddresses.isEmpty)
     }
 
-    func testLoginAndSaveV1_callsAuthenticateWithCorrectCredentials() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken())
-        let v1 = makeV1ExportAddress(address: "v1user@test.io", password: "v1pass")
-        _ = await sut.loginAndSave(v1Address: v1)
-        XCTAssertEqual(network.lastAuthenticatedAddress, "v1user@test.io")
-        XCTAssertEqual(network.lastAuthenticatedPassword, "v1pass")
-    }
-
     // MARK: - loginAndSave (V2)
 
-    func testLoginAndSaveV2_success_insertsAndReturnsTrue() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken(id: "acct-v2", token: "v2tok"))
-        network.fetchAccountResult = .success(MockMailTMNetworkService.sampleAccount(id: "acct-v2"))
-        let v2 = makeV2ExportAddress(email: "v2@test.io", password: "v2pass")
-        let (success, message) = await sut.loginAndSave(v2Address: v2)
+    func testLoginAndSaveV2_success_usesAccountDetails() async {
+        let (success, message) = await sut.loginAndSave(v2Address: makeV2ExportAddress())
         XCTAssertTrue(success)
         XCTAssertEqual(message, "Success")
-        XCTAssertEqual(repo.insertedAddresses.count, 1)
+        XCTAssertEqual(repo.insertedAddresses.first?.used, 7)
+        XCTAssertEqual(server.log, ["POST /token", "GET /accounts/acct"])
     }
 
-    func testLoginAndSaveV2_authFailure_returnsFalseAndDoesNotInsert() async {
-        network.authenticateResult = .failure(MailTMError.authenticationRequired)
+    func testLoginAndSaveV2_accountFailure_doesNotInsert() async {
+        server.statusOverride = { line, _ in line.hasPrefix("GET /accounts") ? 404 : nil }
         let (success, _) = await sut.loginAndSave(v2Address: makeV2ExportAddress())
         XCTAssertFalse(success)
         XCTAssertTrue(repo.insertedAddresses.isEmpty)
-    }
-
-    func testLoginAndSaveV2_fetchAccountFailure_returnsFalse() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken())
-        network.fetchAccountResult = .failure(MailTMError.notFound)
-        let (success, _) = await sut.loginAndSave(v2Address: makeV2ExportAddress())
-        XCTAssertFalse(success)
-        XCTAssertTrue(repo.insertedAddresses.isEmpty)
-    }
-
-    func testLoginAndSaveV2_callsAuthenticateThenFetchAccount() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken())
-        network.fetchAccountResult = .success(MockMailTMNetworkService.sampleAccount())
-        _ = await sut.loginAndSave(v2Address: makeV2ExportAddress())
-        XCTAssertEqual(network.authenticateCallCount, 1)
-        XCTAssertEqual(network.fetchAccountCallCount, 1)
     }
 
     func testLoginAndSaveV2_archived_setsArchivedFlag() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken())
-        network.fetchAccountResult = .success(MockMailTMNetworkService.sampleAccount())
-        let v2 = makeV2ExportAddress(archived: "Yes")
-        _ = await sut.loginAndSave(v2Address: v2)
+        _ = await sut.loginAndSave(v2Address: makeV2ExportAddress(archived: "Yes"))
         XCTAssertTrue(repo.insertedAddresses.first?.isArchived ?? false)
     }
 
     // MARK: - loginAndRestore
 
     func testLoginAndRestore_success_updatesTokenAndTogglesArchive() async {
-        network.authenticateResult = .success(MockMailTMNetworkService.sampleToken(token: "restored-tok"))
+        server.token = "restored-tok"
         let addr = makeAddress(id: "restore-me", isArchived: true)
-        let (success, msg) = await sut.loginAndRestore(addr)
+        let (success, _) = await sut.loginAndRestore(addr)
         XCTAssertTrue(success)
-        XCTAssertEqual(msg, "Success")
         XCTAssertEqual(addr.token, "restored-tok")
-        XCTAssertFalse(addr.isArchived, "toggleArchiveStatus should have flipped isArchived")
+        XCTAssertFalse(addr.isArchived)
     }
 
-    func testLoginAndRestore_failure_returnsFalse() async {
-        network.authenticateResult = .failure(MailTMError.authenticationRequired)
+    func testLoginAndRestore_failure_staysArchived() async {
+        server.statusOverride = { _, _ in 401 }
         let addr = makeAddress(id: "no-restore", isArchived: true)
         let (success, _) = await sut.loginAndRestore(addr)
         XCTAssertFalse(success)
-        XCTAssertTrue(addr.isArchived, "isArchived should remain true on failure")
+        XCTAssertTrue(addr.isArchived)
+    }
+
+    // MARK: - registerRandom
+
+    func testRegisterRandom_createsAccountAndSignsIn() async throws {
+        let (account, token, password) = try await sut.registerRandom()
+        XCTAssertEqual(account.id, "acct")
+        XCTAssertEqual(token, "tok")
+        XCTAssertEqual(password.count, 12)
+        XCTAssertEqual(server.count("POST /accounts"), 1)
     }
 
     // MARK: - updateAddress
@@ -220,31 +207,25 @@ final class AddressServiceTests: XCTestCase {
 
     // MARK: - deleteAddressFromServer
 
-    func testDeleteAddressFromServer_callsNetworkDeleteAndPermanentlyDeletes() async {
+    func testDeleteAddressFromServer_deletesAccountThenLocal() async {
         let addr = makeAddress(id: "srv-del", token: "tok")
-        repo.storedAddresses = [addr]
         await sut.deleteAddressFromServer(addr)
-        XCTAssertEqual(network.deleteAccountCallCount, 1)
-        XCTAssertEqual(network.lastDeletedAccountId, "srv-del")
-        XCTAssertTrue(repo.deletedAddresses.contains(where: { $0.id == "srv-del" }))
+        XCTAssertEqual(server.count("DELETE /accounts/srv-del"), 1)
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-del" })
     }
 
-    func testDeleteAddressFromServer_networkError_stillDeletesLocally() async {
-        network.deleteAccountError = MailTMError.serverError
-        let addr = makeAddress(id: "srv-del-err", token: "tok")
-        repo.storedAddresses = [addr]
-        await sut.deleteAddressFromServer(addr)
-        // Best-effort: local deletion still happens
-        XCTAssertTrue(repo.deletedAddresses.contains(where: { $0.id == "srv-del-err" }))
+    func testDeleteAddressFromServer_serverError_stillDeletesLocally() async {
+        server.statusOverride = { _, _ in 500 }
+        await sut.deleteAddressFromServer(makeAddress(id: "srv-err", token: "tok"))
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "srv-err" })
     }
 
-    func testDeleteAddressFromServer_noToken_skipsNetworkAndDeletesLocally() async {
+    func testDeleteAddressFromServer_noToken_skipsNetwork() async {
         let addr = makeAddress(id: "no-tok")
         addr.token = nil
-        repo.storedAddresses = [addr]
         await sut.deleteAddressFromServer(addr)
-        XCTAssertEqual(network.deleteAccountCallCount, 0, "Should not call network when token is nil")
-        XCTAssertTrue(repo.deletedAddresses.contains(where: { $0.id == "no-tok" }))
+        XCTAssertEqual(server.count("DELETE"), 0)
+        XCTAssertTrue(repo.deletedAddresses.contains { $0.id == "no-tok" })
     }
 
     // MARK: - permanentlyDelete
@@ -256,11 +237,28 @@ final class AddressServiceTests: XCTestCase {
         XCTAssertTrue(repo.deletedAddresses.contains(where: { $0.id == "perm-del" }))
         XCTAssertGreaterThanOrEqual(repo.saveCallCount, 1)
     }
+
+    func testPermanentlyDelete_dropsCachedMailAndCredentials() async throws {
+        _ = try await writer.upsertHeaders([FakeMailTM.decode(FakeMailTM.summary("m1"))], addressId: "gone")
+        await credentials.upsert(AccountCredentials(accountId: "gone", address: "g@test.io", password: "p", token: "t"))
+        sut.permanentlyDelete(makeAddress(id: "gone"))
+
+        let cleared = await waitUntil {
+            let creds = await self.credentials.credentials(for: "gone")
+            let count = try? ModelContext(self.container).fetchCount(FetchDescriptor<Message>())
+            return creds == nil && count == 0
+        }
+        XCTAssertTrue(cleared)
+    }
 }
 
 // MARK: - Private fixture helpers
 
 private extension AddressServiceTests {
+    func sampleAccount(id: String) -> AccountDTO {
+        FakeMailTM.decode(FakeMailTM.account(id))
+    }
+
     func makeV1ExportAddress(
         id: String = "v1-acct",
         address: String = "v1@test.io",

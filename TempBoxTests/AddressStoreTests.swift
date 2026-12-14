@@ -4,170 +4,122 @@
 //
 
 import XCTest
+import SwiftData
 @testable import TempBox
 
 @MainActor
 final class AddressStoreTests: XCTestCase {
 
     private var addressService: MockAddressService!
-    private var messageService: MockMessageService!
+    private var server: FakeMailTM!
+    private var environment: AppEnvironment!
 
     override func setUp() async throws {
         try await super.setUp()
         addressService = MockAddressService()
-        messageService = MockMessageService()
+        server = FakeMailTM()
+        environment = AppEnvironment(container: try makeTestModelContainer(), session: server.makeSession())
     }
 
     override func tearDown() async throws {
         addressService = nil
-        messageService = nil
+        environment = nil
+        server = nil
         try await super.tearDown()
     }
 
     private func makeSUT(isConnected: Bool? = true) -> AddressStore {
-        AddressStore(
-            addressService: addressService,
-            messageService: messageService,
-            networkMonitor: NetworkMonitor(fixedIsConnected: isConnected)
-        )
+        AddressStore(environment: environment, addressService: addressService,
+                     networkMonitor: NetworkMonitor(fixedIsConnected: isConnected))
     }
 
-    // MARK: - fetchAddresses
+    // MARK: - refresh
 
-    func testFetchAddresses_callsAddressServiceFetchAll() async {
+    func testFetchMessages_storesMessagesAndClearsSpinner() async throws {
         let sut = makeSUT()
-        addressService.addresses = [makeAddress(id: "a1"), makeAddress(id: "a2")]
-        await sut.fetchAddresses()
-        XCTAssertGreaterThanOrEqual(addressService.fetchAllCallCount, 1)
+        try await addAccount("acct")
+        server.messageIds = ["m1"]
+        await sut.fetchMessages(for: makeAddress(id: "acct"))
+        XCTAssertEqual(storedMessages().map(\.remoteId), ["m1"])
+        XCTAssertFalse(sut.isFetching("acct"))
+        XCTAssertFalse(sut.fetchFailed("acct"))
     }
 
-    func testFetchAddresses_setsIsLoadingFalseWhenDone() async {
+    func testFetchMessages_serverError_marksFailed() async throws {
         let sut = makeSUT()
-        await sut.fetchAddresses()
-        XCTAssertFalse(sut.isLoading)
+        try await addAccount("acct")
+        server.statusOverride = { _, _ in 500 }
+        await sut.fetchMessages(for: makeAddress(id: "acct"))
+        XCTAssertTrue(sut.fetchFailed("acct"))
     }
 
-    func testFetchAddresses_withArchivedAddress_doesNotFetchMessages() async {
-        let archived = makeAddress(id: "arch", isArchived: true, token: "tok")
-        addressService.addresses = [archived]
-        let sut = makeSUT()
-        await sut.fetchAddresses()
-        // Archived addresses are skipped in fetchMessagesForAllAddresses
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 0)
+    func testFetchMessages_offline_doesNothing() async throws {
+        let sut = makeSUT(isConnected: false)
+        try await addAccount("acct")
+        await sut.fetchMessages(for: makeAddress(id: "acct"))
+        XCTAssertTrue(server.log.isEmpty)
     }
 
-    func testFetchAddresses_withNoTokenAddress_doesNotFetchMessages() async {
-        let noTok = makeAddress(id: "notok", token: "")
-        addressService.addresses = [noTok]
+    func testReconcile_loadsCredentialsForAddressWithoutToken() async throws {
         let sut = makeSUT()
-        await sut.fetchAddresses()
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 0)
+        environment.container.mainContext.insert(makeAddress(id: "synced", token: ""))
+        try environment.container.mainContext.save()
+        await sut.reconcile()
+        let credentials = await environment.credentials.credentials(for: "synced")
+        XCTAssertEqual(credentials?.password, "pass123")
     }
 
-    // MARK: - fetchMessages(for address:)
+    // MARK: - messages
 
-    func testFetchMessages_withToken_callsMessageService() async {
-        let addr = makeAddress(id: "fetch-addr", token: "tok")
+    func testSelectingUnreadMessage_marksItReadHereAndOnServer() async throws {
         let sut = makeSUT()
-        await sut.fetchMessages(for: addr)
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 1)
-        XCTAssertEqual(messageService.lastFetchMessagesAddress?.id, "fetch-addr")
+        let message = try await addMessage()
+        sut.selectedMessage = message
+        let done = await waitUntil { self.storedMessages().first?.isSeen == true && self.server.count("PATCH") == 1 }
+        XCTAssertTrue(done)
     }
 
-    func testFetchMessages_noToken_doesNotCallMessageService() async {
-        let addr = makeAddress(id: "no-tok", token: "")
+    func testMarkRead_serverFailure_rollsBack() async throws {
         let sut = makeSUT()
-        await sut.fetchMessages(for: addr)
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 0)
+        let message = try await addMessage()
+        server.statusOverride = { _, _ in 500 }
+        await sut.updateMessageSeenStatus(messageData: message)
+        XCTAssertEqual(storedMessages().first?.isSeen, false)
     }
 
-    func testFetchMessages_setsMessageStoreIsFetchingTrueThenFalse() async {
-        let addr = makeAddress(id: "ms-addr", token: "tok")
+    func testDeleteMessage_removesItAndClearsSelection() async throws {
         let sut = makeSUT()
-        await sut.fetchMessages(for: addr)
-        // After completion, isFetching should be false
-        XCTAssertEqual(sut.messageStore[addr.id]?.isFetching, false)
-    }
-
-    func testFetchMessages_networkError_setsErrorInMessageStore() async {
-        messageService.fetchMessagesError = MailTMError.serverError
-        let addr = makeAddress(id: "err-addr", token: "tok")
-        let sut = makeSUT()
-        await sut.fetchMessages(for: addr)
-        let storeEntry = sut.messageStore[addr.id]
-        XCTAssertFalse(storeEntry?.isFetching ?? true)
-        XCTAssertNotNil(storeEntry?.error)
-    }
-
-    func testFetchMessages_success_clearsErrorInMessageStore() async {
-        let addr = makeAddress(id: "ok-addr", token: "tok")
-        let sut = makeSUT()
-        await sut.fetchMessages(for: addr)
-        XCTAssertNil(sut.messageStore[addr.id]?.error)
-    }
-
-    // MARK: - fetchMessages(for addressId:)
-
-    func testFetchMessagesByAddressId_matchingAddress_callsService() async {
-        let addr = makeAddress(id: "by-id", token: "tok")
-        addressService.addresses = [addr]
-        let sut = makeSUT()
-        await sut.fetchAddresses()
-        messageService.reset()
-        await sut.fetchMessages(for: "by-id")
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 1)
-    }
-
-    func testFetchMessagesByAddressId_noMatch_doesNotCallService() async {
-        addressService.addresses = [makeAddress(id: "real-id", token: "tok")]
-        let sut = makeSUT()
-        await sut.fetchAddresses()
-        messageService.reset()
-        await sut.fetchMessages(for: "nonexistent-id")
-        XCTAssertEqual(messageService.fetchMessagesCallCount, 0)
-    }
-
-    // MARK: - fetchCompleteMessage
-
-    func testFetchCompleteMessage_setsLoadingAndDelegates() async {
-        let msg = makeTestMessage()
-        let sut = makeSUT()
-        await sut.fetchCompleteMessage(of: msg)
-        XCTAssertEqual(messageService.fetchCompleteMessageCallCount, 1)
-        XCTAssertFalse(sut.loadingCompleteMessage)
-    }
-
-    // MARK: - selectedMessage didSet → updateSeenStatus
-
-    func testSelectedMessage_unreadMessage_triggersUpdateSeenStatus() async {
-        let sut = makeSUT()
-        let msg = makeTestMessage(seen: false)
-        sut.selectedMessage = msg
-        // The didSet fires a Task — yield to allow it to run
-        await Task.yield()
-        XCTAssertGreaterThanOrEqual(messageService.updateSeenStatusCallCount, 1)
-    }
-
-    func testSelectedMessage_alreadyRead_doesNotTriggerUpdateSeenStatus() async {
-        let sut = makeSUT()
-        let msg = makeTestMessage(seen: true)
-        sut.selectedMessage = msg
-        await Task.yield()
-        XCTAssertEqual(messageService.updateSeenStatusCallCount, 0)
-    }
-
-    func testSelectedAddress_willSet_clearsSelectedMessage() {
-        let sut = makeSUT()
-        sut.selectedMessage = makeTestMessage()
-        sut.selectedAddress = makeAddress(id: "new-addr")
+        let message = try await addMessage()
+        sut.selectedMessage = message
+        await sut.deleteMessage(message: message)
         XCTAssertNil(sut.selectedMessage)
+        XCTAssertTrue(storedMessages().isEmpty)
+        XCTAssertEqual(server.count("DELETE /messages/m1"), 1)
+    }
+
+    func testPermanentlyDelete_clearsSelectionOfThatAddress() async throws {
+        let sut = makeSUT()
+        sut.selectedMessage = try await addMessage()
+        await sut.permanentlyDelete(makeAddress(id: "acct"))
+        XCTAssertNil(sut.selectedMessage)
+    }
+
+    func testDownloadAttachment_ignoresDirectoriesInFileName() async throws {
+        let sut = makeSUT()
+        try await addAccount("acct")
+        let attachment = AttachmentInfo(id: "at1", filename: "../../escape.txt", contentType: "text/plain",
+                                        size: 1, downloadPath: "/messages/m1/attachment/at1")
+        let download = try await sut.downloadAttachment(attachment, messageId: "m1", accountId: "acct")
+        XCTAssertEqual(download.fileURL.deletingLastPathComponent().standardizedFileURL,
+                       URL.temporaryDirectory.standardizedFileURL)
+        download.cleanupTemporaryFile()
     }
 
     // MARK: - addAddress
 
     func testAddAddress_delegatesToService() async {
         let sut = makeSUT()
-        let account = MockMailTMNetworkService.sampleAccount()
+        let account: AccountDTO = FakeMailTM.decode(FakeMailTM.account("acct"))
         await sut.addAddress(account: account, token: "tok", password: "pass", name: "Test", folder: nil)
         XCTAssertEqual(addressService.addAddressCallCount, 1)
     }
@@ -234,37 +186,6 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertEqual(addressService.toggleArchiveCallCount, 1)
     }
 
-    // MARK: - deleteMessage
-
-    func testDeleteMessage_delegatesToMessageService() async {
-        let sut = makeSUT()
-        let msg = makeTestMessage()
-        await sut.deleteMessage(message: msg)
-        XCTAssertEqual(messageService.deleteMessageCallCount, 1)
-        XCTAssertTrue(messageService.lastDeletedMessage === msg)
-    }
-
-    // MARK: - updateMessageSeenStatus
-
-    func testUpdateMessageSeenStatus_delegatesToService() async {
-        let sut = makeSUT()
-        let msg = makeTestMessage()
-        await sut.updateMessageSeenStatus(messageData: msg)
-        XCTAssertEqual(messageService.updateSeenStatusCallCount, 1)
-    }
-
-    // MARK: - downloadMessageResource
-
-    func testDownloadMessageResource_returnsServiceResult() async {
-        messageService.downloadResourceResult = Data("content".utf8)
-        let sut = makeSUT()
-        let addr = makeAddress()
-        let msg = makeTestMessage()
-        let data = await sut.downloadMessageResource(message: msg, address: addr)
-        XCTAssertEqual(data, Data("content".utf8))
-        XCTAssertEqual(messageService.downloadResourceCallCount, 1)
-    }
-
     // MARK: - isAddressUnique
 
     func testIsAddressUnique_delegatesToService() {
@@ -274,16 +195,6 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertFalse(isUnique)
         XCTAssertTrue(isArchived)
         XCTAssertEqual(addressService.lastUniqueCheckEmail, "test@test.io")
-    }
-
-    // MARK: - updateMessageStore
-
-    func testUpdateMessageStore_setsEntry() {
-        let addr = makeAddress(id: "ms-key")
-        let sut = makeSUT()
-        sut.updateMessageStore(for: addr, store: MessageStore(isFetching: true, error: "oops"))
-        XCTAssertEqual(sut.messageStore[addr.id]?.isFetching, true)
-        XCTAssertEqual(sut.messageStore[addr.id]?.error, "oops")
     }
 
     // MARK: - show / clearError
@@ -305,14 +216,13 @@ final class AddressStoreTests: XCTestCase {
 
     // MARK: - updateMessageSelection
 
-    func testUpdateMessageSelection_withMessage_setsAddressAndMessage() async {
-        let addr = makeAddress(id: "sel-addr")
-        let msg = makeTestMessage()
-        msg.address = addr
+    func testUpdateMessageSelection_withMessage_setsAddressAndMessage() async throws {
         let sut = makeSUT()
-        await sut.updateMessageSelection(message: msg)
-        XCTAssertEqual(sut.selectedAddress?.id, "sel-addr")
-        // selectedMessage is set via didSet which also calls updateSeenStatus via Task
+        let message = try await addMessage()
+        environment.container.mainContext.insert(makeAddress(id: "acct"))
+        await sut.updateMessageSelection(message: message)
+        XCTAssertEqual(sut.selectedAddress?.id, "acct")
+        XCTAssertEqual(sut.selectedMessage?.remoteId, "m1")
     }
 
     func testUpdateMessageSelection_nilMessage_noChange() async {
@@ -325,24 +235,22 @@ final class AddressStoreTests: XCTestCase {
 // MARK: - Private fixture helpers
 
 private extension AddressStoreTests {
-    func makeTestMessage(seen: Bool = false) -> Message {
-        Message(
-            remoteId: "store-msg-\(UUID().uuidString)",
-            accountId: "acct-1",
-            msgid: "<id@test.io>",
-            fromName: "Sender",
-            fromAddress: "from@test.io",
-            to: "::to@test.io",
-            subject: "Test",
-            seen: seen,
-            isDeleted: false,
-            hasAttachments: false,
-            size: 100,
-            downloadUrl: "/dl",
-            sourceUrl: "/src",
-            createdAt: "2024-01-15T10:00:00Z",
-            updatedAt: "2024-01-15T10:00:00Z"
-        )
+    func addAccount(_ id: String) async throws {
+        await environment.credentials.upsert(
+            AccountCredentials(accountId: id, address: "\(id)@test.io", password: "p", token: "tok"))
+    }
+
+    /// One unread message, returned as the views would see it.
+    func addMessage() async throws -> Message {
+        try await addAccount("acct")
+        _ = try await environment.writer.upsertHeaders(
+            [FakeMailTM.decode(FakeMailTM.summary("m1"))], addressId: "acct")
+        return try XCTUnwrap(environment.container.mainContext.fetch(FetchDescriptor<Message>()).first)
+    }
+
+    /// Read through a new context, so it reflects what was saved.
+    func storedMessages() -> [Message] {
+        (try? ModelContext(environment.container).fetch(FetchDescriptor<Message>())) ?? []
     }
 
     func makeV1ExportAddress() -> ExportVersionOneAddress {

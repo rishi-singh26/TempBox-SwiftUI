@@ -17,11 +17,7 @@ struct MessageItemView: View {
     let message: Message
 
     private var messageHeader: String {
-        if let name = message.fromName, !name.isEmpty {
-            return name
-        } else {
-            return message.fromAddress
-        }
+        message.senderDisplay
     }
 
     var body: some View {
@@ -52,20 +48,20 @@ struct MessageItemView: View {
     @ViewBuilder
     private func MessageTileBuilder() -> some View {
         MessateTile(
-            circleColor: appStore.accentColor(colorScheme: colorScheme).opacity(message.seen == true ? 0 : 1),
+            circleColor: appStore.accentColor(colorScheme: colorScheme).opacity(message.isSeen ? 0 : 1),
             isRemovedFromRemote: message.isRemovedFromRemote,
             hasAttachments: message.hasAttachments,
             header: messageHeader,
             dateStr: message.createdAtFormatted,
             title: message.subject,
-            subTitle: message.intro ?? "")
+            subTitle: message.intro)
     }
 
     @ViewBuilder
     private func BuildStatusButton(addTint: Bool = true) -> some View {
         let unreadMessage = addTint ? "Unread" : "Mark as unread"
         let readMessage = addTint ? "Read" : "Mark as read"
-        let isSeen = message.seen
+        let isSeen = message.isSeen
         Button {
             Task {
                 await addressStore.updateMessageSeenStatus(messageData: message)

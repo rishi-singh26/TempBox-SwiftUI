@@ -16,7 +16,7 @@ class MessageDetailViewModel {
     var showAttachmentsSheet = false
 
     // MARK: - Attachment View navigation properties
-    var selectedAttachment: Attachment? = nil
+    var selectedAttachment: AttachmentInfo? = nil
 
     // MARK: - Attachment view properties
     var showShareAttachmentSheet = false
@@ -40,43 +40,25 @@ class MessageDetailViewModel {
     var showPDFExporter: Bool = false
     var isLoadingMessageData: Bool = true
 
-    func downloadAttachments(_ message: Message, token: String) async {
+    func downloadAttachments(_ attachments: [AttachmentInfo], of message: Message, using store: AddressStore) async {
         downloadErrorTracker = [:]
-        updateDownloadTracker(message: message, value: true)
+        let (messageId, accountId) = (message.remoteId, message.addressId)
+        attachments.forEach { isDownloadingTracker[$0.id] = true }
 
         await withTaskGroup(of: Void.self) { group in
-            for attachment in message.safeAttachments {
-                await MainActor.run {
-                    isDownloadingTracker[attachment.id] = true
-                }
-
-                group.addTask {
+            for attachment in attachments {
+                group.addTask { @MainActor in
                     do {
-                        let downloaded = try await MailTMNetworkService.shared.downloadAttachment(
-                            messageId: message.remoteId,
-                            attachment: attachment,
-                            token: token
-                        )
-                        await MainActor.run {
-                            self.downloadedAttachments[attachment.id] = downloaded
-                            self.isDownloadingTracker[attachment.id] = false
-                            self.downloadErrorTracker.removeValue(forKey: attachment.id)
-                        }
+                        self.downloadedAttachments[attachment.id] = try await store.downloadAttachment(
+                            attachment, messageId: messageId, accountId: accountId)
+                        self.downloadErrorTracker.removeValue(forKey: attachment.id)
                     } catch {
-                        await MainActor.run {
-                            self.downloadedAttachments.removeValue(forKey: attachment.id)
-                            self.isDownloadingTracker[attachment.id] = false
-                            self.downloadErrorTracker[attachment.id] = error.localizedDescription
-                        }
+                        self.downloadedAttachments.removeValue(forKey: attachment.id)
+                        self.downloadErrorTracker[attachment.id] = error.localizedDescription
                     }
+                    self.isDownloadingTracker[attachment.id] = false
                 }
             }
-        }
-    }
-
-    func updateDownloadTracker(message: Message, value: Bool) {
-        message.safeAttachments.forEach { a in
-            isDownloadingTracker[a.id] = value
         }
     }
 

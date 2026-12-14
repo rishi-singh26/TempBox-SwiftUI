@@ -30,7 +30,7 @@ struct AddAddressView: View {
         }
         .task {
             try? await Task.sleep(for: .seconds(0.4))
-            await controller.loadDomains()
+            await controller.loadDomains(using: addressStore)
         }
     }
     
@@ -329,12 +329,11 @@ struct AddAddressView: View {
         defer { controller.isLoading = false }
         
         do {
-            let account = try await MailTMNetworkService.shared.createAccount(address: controller.getEmail(), password: controller.password)
-            let tokenData = try await MailTMNetworkService.shared.authenticate(address: controller.getEmail(), password: controller.password)
+            let (account, token) = try await addressStore.register(address: controller.getEmail(), password: controller.password)
             
             await addressStore.addAddress(
               account: account,
-              token: tokenData.token,
+              token: token,
               password: controller.password,
               name: controller.addressName,
               folder: controller.selectedFolder
@@ -353,11 +352,10 @@ struct AddAddressView: View {
         do {
             guard isAddressUnique() else { return }
 
-            let tokenData = try await MailTMNetworkService.shared.authenticate(address: controller.getEmail(), password: controller.password)
-            let account = try await MailTMNetworkService.shared.fetchAccount(id: tokenData.id, token: tokenData.token)
+            let (account, token) = try await addressStore.signIn(address: controller.getEmail(), password: controller.password)
             await addressStore.addAddress(
               account: account,
-              token: tokenData.token,
+              token: token,
               password: controller.password,
               name: controller.addressName,
               folder: controller.selectedFolder

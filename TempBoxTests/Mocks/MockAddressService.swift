@@ -32,6 +32,11 @@ final class MockAddressService: AddressServiceProtocol {
 
     // MARK: - Protocol
 
+    func fetchDomains() async throws -> [DomainDTO] { [] }
+    func signIn(address: String, password: String) async throws -> (AccountDTO, String) { throw MailTMError.unauthorized }
+    func register(address: String, password: String) async throws -> (AccountDTO, String) { throw MailTMError.unauthorized }
+    func registerRandom() async throws -> (AccountDTO, String, password: String) { throw MailTMError.unauthorized }
+
     func fetchAll() -> [Address] {
         fetchAllCallCount += 1
         return addresses
@@ -43,7 +48,7 @@ final class MockAddressService: AddressServiceProtocol {
         return isAddressUniqueResult
     }
 
-    func addAddress(account: Account, token: String, password: String, name: String, folder: Folder?) async {
+    func addAddress(account: AccountDTO, token: String, password: String, name: String, folder: Folder?) async {
         addAddressCallCount += 1
     }
 

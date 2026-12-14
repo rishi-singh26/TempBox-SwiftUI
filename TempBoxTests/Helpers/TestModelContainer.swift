@@ -2,24 +2,16 @@
 //  TestModelContainer.swift
 //  TempBoxTests
 //
-//  Creates a fully in-memory SwiftData ModelContainer using the latest V41 schema.
-//  No migrations are run — tests always start from a clean empty store.
-//
 
 import Foundation
 import SwiftData
 @testable import TempBox
 
-/// Returns a fresh in-memory ModelContainer containing Address, Folder, and Message.
-/// Each call produces an independent store; no data leaks between tests.
+/// A fresh in-memory container with both stores. No data leaks between tests.
 @MainActor
 func makeTestModelContainer() throws -> ModelContainer {
-    let schema = Schema([Address.self, Folder.self, Message.self])
-    let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    return try ModelContainer(for: schema, configurations: [config])
+    try PersistenceController.makeContainer(inMemory: true)
 }
-
-// MARK: - Shared model factories
 
 /// Creates an Address suitable for insertion into a test container.
 func makeAddress(
@@ -46,37 +38,13 @@ func makeAddress(
     )
 }
 
-/// Creates an APIMessage suitable for use in repository upsert tests.
-func makeAPIMessage(
-    id: String = "msg-1",
-    accountId: String = "acct-1",
-    seen: Bool = false,
-    subject: String = "Test Subject"
-) -> APIMessage {
-    APIMessage(
-        id: id,
-        accountId: accountId,
-        msgid: "<\(id)@test.io>",
-        from: EmailAddress(name: "Sender", address: "from@test.io"),
-        to: [EmailAddress(name: nil, address: "to@test.io")],
-        cc: nil,
-        bcc: nil,
-        subject: subject,
-        intro: nil,
-        text: nil,
-        html: nil,
-        seen: seen,
-        flagged: nil,
-        isDeleted: false,
-        verifications: nil,
-        retention: nil,
-        retentionDate: nil,
-        hasAttachments: false,
-        attachments: nil,
-        size: 512,
-        downloadUrl: "/messages/\(id)/download",
-        sourceUrl: "/sources/\(id)",
-        createdAt: "2024-01-15T10:00:00Z",
-        updatedAt: "2024-01-15T10:00:00Z"
-    )
+/// Waits for work started in an unstructured Task.
+@MainActor
+func waitUntil(timeout: TimeInterval = 5, _ condition: () async -> Bool) async -> Bool {
+    let end = Date.now.addingTimeInterval(timeout)
+    while Date.now < end {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return false
 }
