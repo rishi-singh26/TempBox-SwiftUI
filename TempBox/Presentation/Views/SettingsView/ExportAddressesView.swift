@@ -45,6 +45,7 @@ struct ExportAddressesView: View {
                 VStack(alignment: .leading) {
                     HStack {
                         Text(address.ifNameElseAddress)
+                        Spacer()
                         if address.isArchived { ArchivedBadge() }
                     }
                     Text(address.ifNameThenAddress)
