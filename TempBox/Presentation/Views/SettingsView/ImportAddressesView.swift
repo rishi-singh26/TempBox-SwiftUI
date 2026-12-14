@@ -32,7 +32,7 @@ struct ImportAddressesView: View {
             if settingsViewModel.importDataVersion != nil {
                 if settingsViewModel.importDataVersion == ExportVersionOne.staticVersion {
                     let v1Addresses = settingsViewModel.getV1Addresses(addresses: addresses)
-                    if v1Addresses.isEmpty {} else {
+                    if v1Addresses.isEmpty { NothingToImportView() } else {
                         List(
                             v1Addresses,
                             id: \.self,
@@ -55,7 +55,7 @@ struct ImportAddressesView: View {
                     }
                 } else if settingsViewModel.importDataVersion == ExportVersionTwo.staticVersion {
                     let v2Addresses = settingsViewModel.getV2Addresses(addresses: addresses)
-                    if v2Addresses.isEmpty {} else {
+                    if v2Addresses.isEmpty { NothingToImportView() } else {
                         List(
                             settingsViewModel.getV2Addresses(addresses: addresses),
                             id: \.self,
@@ -81,19 +81,21 @@ struct ImportAddressesView: View {
                     }
                 }
             } else {
-                Button(action: {
-                    settingsViewModel.pickFileForImport()
-                }) {
-                    Text("Choose File")
-                        .font(.title3)
-                        .foregroundColor(.blue)
-                        .padding(.vertical, 2)
-                        .padding(.horizontal, 15)
-                        .background(Color.blue.opacity(0.2))
-                        .cornerRadius(10)
-                        .padding(.vertical, 10)
+                ContentUnavailableView {
+                    Label("Import Addresses", systemImage: "square.and.arrow.down")
+                } description: {
+                    Text("Choose a TempBox export file (.txt, .json or .csv) to import your addresses.")
+                } actions: {
+                    Button {
+                        settingsViewModel.pickFileForImport()
+                    } label: {
+                        Label("Choose File", systemImage: "text.document")
+                            .fontWeight(.semibold)
+                            .padding(.horizontal)
+                            .padding(.vertical, 6)
+                    }
+                    .prominentGlassButtonStyle()
                 }
-                .buttonStyle(.plain)
             }
         }
         .environment(\.editMode, .constant(.active))
@@ -302,5 +304,16 @@ struct ImportAddressesView: View {
             settingsViewModel.selectedV2Addresses = selected.filter { errorMap[$0.id] != nil }
         }
         completion(errorMap)
+    }
+}
+
+/// Shown after a file is loaded when every address in it is already in TempBox (or was just imported).
+private struct NothingToImportView: View {
+    var body: some View {
+        ContentUnavailableView(
+            "Nothing to Import",
+            systemImage: "checkmark.circle",
+            description: Text("All addresses in this file are already in TempBox.")
+        )
     }
 }
