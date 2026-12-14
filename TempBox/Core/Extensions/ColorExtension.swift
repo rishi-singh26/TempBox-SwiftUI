@@ -91,8 +91,8 @@ extension Color {
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
         
-        // Try deviceRGB first
-        if let rgbColor = nsColor.usingColorSpace(.deviceRGB) {
+        // sRGB, not deviceRGB: the saved value must not depend on the display.
+        if let rgbColor = nsColor.usingColorSpace(.sRGB) {
             rgbColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         }
         // Fallback to generic RGB
@@ -103,21 +103,13 @@ extension Color {
         return nil
 #endif
         
+        // Round, don't truncate: 17/255 * 255 can be 16.999..., which would save as 16.
+        func byte(_ value: CGFloat) -> Int { min(255, max(0, Int((value * 255).rounded()))) }
+
         if includeAlpha {
-            return String(
-                format: "#%02X%02X%02X%02X",
-                Int(red * 255),
-                Int(green * 255),
-                Int(blue * 255),
-                Int(alpha * 255)
-            )
+            return String(format: "#%02X%02X%02X%02X", byte(red), byte(green), byte(blue), byte(alpha))
         } else {
-            return String(
-                format: "#%02X%02X%02X",
-                Int(red * 255),
-                Int(green * 255),
-                Int(blue * 255)
-            )
+            return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
         }
     }
 }
