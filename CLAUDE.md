@@ -65,9 +65,9 @@ Each major screen has its own folder under `Views/` containing the view, its `Vi
 
 Shared UI components live in `Shared/Views/`. Reusable utilities (file I/O, base64, export formats) live in `Services/`. `Extensions/` augments standard types: `StringExtensions` generates random usernames/passwords, `ColorExtension` provides `Color(hex:)`/`toHex()`, `DateExtensions` handles ISO8601 parsing.
 
-### Import/Export & Legacy Migration
+### Import/Export
 
-`ContentView` runs a one-time migration from the legacy Flutter-era data format on first launch. `ImportExport.swift` defines the versioned export schemas (`ExportVersionOne`, `ExportVersionTwo`). `ImportExportService` handles encode/decode.
+`ImportExport.swift` defines the versioned export schemas (`ExportVersionOne`, `ExportVersionTwo`). `ImportExportService` handles encode/decode.
 
 ### Premium Features (IAP)
 
