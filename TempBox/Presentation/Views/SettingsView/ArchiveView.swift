@@ -52,13 +52,14 @@ struct ArchiveView: View {
         .environment(\.editMode, .constant(.active))
         .toolbar(content: {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button(!archivedAddresses.isEmpty && settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count ? "Unselect All" : "Select All") {
-                    settingsViewModel.selectedArchivedAddresses =
-                    settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count
-                    ? []
-                    : Set(archivedAddresses)
+                if !archivedAddresses.isEmpty {
+                    Button(settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count ? "Unselect All" : "Select All") {
+                        settingsViewModel.selectedArchivedAddresses =
+                        settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count
+                        ? []
+                        : Set(archivedAddresses)
+                    }
                 }
-                .disabled(archivedAddresses.isEmpty)
                 Spacer()
                 Button("Restore") {
                     Task {
@@ -130,14 +131,14 @@ struct ArchiveView: View {
     private func SelectionButtons() -> some View {
         HStack {
             Spacer()
-            Button("Unselect All", role: .cancel) {
-                settingsViewModel.selectedArchivedAddresses = []
+            if !archivedAddresses.isEmpty {
+                Button("Unselect All", role: .cancel) {
+                    settingsViewModel.selectedArchivedAddresses = []
+                }
+                Button("Select All") {
+                    settingsViewModel.selectedArchivedAddresses = Set(archivedAddresses)
+                }
             }
-            .disabled(archivedAddresses.isEmpty)
-            Button("Select All") {
-                settingsViewModel.selectedArchivedAddresses = Set(archivedAddresses)
-            }
-            .disabled(archivedAddresses.isEmpty)
             Button("Restore") {
                 Task {
                     await restoreAddresses()
