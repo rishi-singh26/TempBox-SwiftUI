@@ -379,7 +379,7 @@ struct WebView: PlatformViewRepresentable {
 }
 
 final class WebViewController: ObservableObject {
-    fileprivate var coordinator: WebView.Coordinator?
+    fileprivate weak var coordinator: WebView.Coordinator?
 
     func saveAsPDF() async throws -> Data? {
         try await coordinator?.saveAsPDF()

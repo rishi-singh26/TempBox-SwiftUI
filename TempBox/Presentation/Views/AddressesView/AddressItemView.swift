@@ -11,6 +11,7 @@ import SwiftData
 struct AddressItemView: View {
     let address: Address
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(AddressesViewModel.self) private var addressesViewModel
     @Environment(AppStore.self) private var appStore
 
@@ -42,9 +43,9 @@ struct AddressItemView: View {
 #if os(iOS)
             if DeviceType.isIphone {
                 Button {
-                    addressStore.selectedAddress = address
-                    addressStore.showUnifiedInbox = address.id == KUnifiedInboxId
-                    appStore.path.append(address)
+                    windowState.selectedAddress = address
+                    windowState.showUnifiedInbox = address.id == KUnifiedInboxId
+                    windowState.path.append(address)
                 } label: {
                     AddressTileBuilder()
                 }

@@ -10,6 +10,7 @@ import SwiftData
 
 struct UnifiedMessagesView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessagesViewModel.self) private var controller
 
     @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted })
@@ -43,9 +44,9 @@ struct UnifiedMessagesView: View {
 
     private var selectionBinding: Binding<Message?> {
         Binding(
-            get: { addressStore.selectedMessage },
+            get: { windowState.selectedMessage },
             set: { newVal in
-                Task { await addressStore.updateMessageSelection(message: newVal) }
+                Task { windowState.updateMessageSelection(message: newVal) }
             }
         )
     }

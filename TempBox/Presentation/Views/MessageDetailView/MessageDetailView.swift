@@ -10,16 +10,17 @@ import SwiftData
 
 struct MessageDetailView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @Environment(AppStore.self) private var appStore
 
     @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
-        if addressStore.selectedAddress != nil, let safeMessage = addressStore.selectedMessage {
+        if windowState.selectedAddress != nil, let safeMessage = windowState.selectedMessage {
             MessageViewBuilder(message: safeMessage)
         } else {
-            if addressStore.selectedAddress == nil {
+            if windowState.selectedAddress == nil {
                 NoAddressSelectedView()
             } else {
                 ContentUnavailableView(
@@ -61,7 +62,7 @@ struct MessageDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(content: {
             ToolbarItemGroup {
-                if let selectedMessage = addressStore.selectedMessage,
+                if let selectedMessage = windowState.selectedMessage,
                    selectedMessage.id == message.id,
                    selectedMessage.hasAttachments {
                     Button("Show attachments", systemImage: "paperclip") {

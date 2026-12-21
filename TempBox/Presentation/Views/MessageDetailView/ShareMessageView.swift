@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ShareMessageView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @EnvironmentObject private var webViewController: WebViewController
 
@@ -191,7 +192,7 @@ struct ShareMessageView: View {
     
     private func getMessageData() {
         Task {
-            if let message = addressStore.selectedMessage {
+            if let message = windowState.selectedMessage {
                 messageDetailController.isLoadingMessageData = true
                 defer { messageDetailController.isLoadingMessageData = false }
 
@@ -227,7 +228,7 @@ struct ShareMessageView: View {
 
     private func getFileNameFrom(ext: String) -> String {
         // The subject is sender-controlled: keep it a plain file name.
-        "\((addressStore.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
+        "\((windowState.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
     }
 }
 

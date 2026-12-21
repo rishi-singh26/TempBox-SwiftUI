@@ -36,7 +36,8 @@ User actions → AddressStore → MailActions (optimistic, rolls back) / Address
 ```
 
 - `AppEnvironment` builds the data layer; `AddressStore` is the facade views use.
-- `AppStore`: theme, onboarding, iPhone navigation path. `IAPManager`, `RemoteDataManager`: purchases, remote config.
+- Windows are independent: `WindowRoot` owns a `WindowState` (selection, navigation path, error alert), the view models and the web view controller. `AddressStore` is shared and clears removed items in every window. Never put selection in an app-wide object.
+- `AppStore`: theme, onboarding. `IAPManager`, `RemoteDataManager`: purchases, remote config.
 - Only ids and Sendable DTOs cross actors, never `@Model` objects.
 - All REST calls go through `MailTMClient` (rate limit 7/s, 401 token refresh).
 - Live updates run in the foreground only: SSE for up to 12 addresses, 60 s polling for the rest. No background refresh or notifications.

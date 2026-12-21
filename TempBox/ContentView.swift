@@ -11,12 +11,11 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.openWindow) var openWindow
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(AddressesViewModel.self) private var addressesViewModel
-    @Environment(SettingsViewModel.self) private var settingsViewModel
     @Environment(MessagesViewModel.self) private var messagesViewModel
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @Environment(AppStore.self) private var appStore
-    @EnvironmentObject private var webViewController: WebViewController
 
     var body: some View {
         @Bindable var appStore = appStore
@@ -51,12 +50,12 @@ extension ContentView {
 #if os(iOS)
     @ViewBuilder
     private func IPhoneNavigtionBuilder() -> some View {
-        @Bindable var appStore = appStore
+        @Bindable var windowState = windowState
 
-        NavigationStack(path: $appStore.path) {
+        NavigationStack(path: $windowState.path) {
             AddressesView()
                 .navigationDestination(for: Address.self) { address in
-                    if address.id == KUnifiedInboxId || addressStore.showUnifiedInbox {
+                    if address.id == KUnifiedInboxId || windowState.showUnifiedInbox {
                         UnifiedMessagesView()
                     } else {
                         MessagesView()
@@ -70,16 +69,16 @@ extension ContentView {
 
     @ViewBuilder
     private func IPadNavigationBuilder() -> some View {
-        @Bindable var appStore = appStore
+        @Bindable var windowState = windowState
 
         NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
             AddressesView()
         } detail: {
-            NavigationStack(path: $appStore.path) {
+            NavigationStack(path: $windowState.path) {
                 Group {
-                    if let safeAddress = addressStore.selectedAddress,
+                    if let safeAddress = windowState.selectedAddress,
                        safeAddress.id == KUnifiedInboxId,
-                       addressStore.showUnifiedInbox {
+                       windowState.showUnifiedInbox {
                         UnifiedMessagesView()
                     } else {
                         MessagesView()
@@ -109,8 +108,8 @@ extension ContentView {
             .toolbar(content: MacOSAddressesToolbar)
         } content: {
             Group {
-                if let safeAddress = addressStore.selectedAddress {
-                    if safeAddress.id == KUnifiedInboxId || addressStore.showUnifiedInbox {
+                if let safeAddress = windowState.selectedAddress {
+                    if safeAddress.id == KUnifiedInboxId || windowState.showUnifiedInbox {
                         UnifiedMessagesView()
                     } else {
                         MessagesView()
@@ -140,29 +139,29 @@ extension ContentView {
 
         ToolbarItemGroup {
             Button {
-                if let message = addressStore.selectedMessage {
+                if let message = windowState.selectedMessage {
                     Task {
                         await addressStore.updateMessageSeenStatus(messageData: message)
                     }
                 }
             } label: {
-                if let message = addressStore.selectedMessage {
+                if let message = windowState.selectedMessage {
                     Label(message.isSeen ? "Mark as unread" : "Mark as read", systemImage: message.isSeen ? "envelope.badge" : "envelope.open")
                 } else {
                     Label("Mark as read/unread", systemImage: "envelope.badge")
                 }
             }
             .help("Mark as read/unread")
-            .disabled(addressStore.selectedAddress == nil || addressStore.selectedMessage == nil)
+            .disabled(windowState.selectedAddress == nil || windowState.selectedMessage == nil)
 
             Button(role: .destructive) {
                 messagesViewModel.showDeleteMessageAlert = true
-                messagesViewModel.selectedMessForDeletion = addressStore.selectedMessage!
+                messagesViewModel.selectedMessForDeletion = windowState.selectedMessage!
             } label: {
                 Label("Delete message", systemImage: "trash")
             }
             .help("Delete message")
-            .disabled(addressStore.selectedAddress == nil || addressStore.selectedMessage == nil)
+            .disabled(windowState.selectedAddress == nil || windowState.selectedMessage == nil)
 
             Menu {
                 Picker("Email appearance", selection: $appStore.webViewAppearence) {
@@ -175,7 +174,7 @@ extension ContentView {
                 }
                 .pickerStyle(.inline)
                 Divider()
-                if let message = addressStore.selectedMessage,
+                if let message = windowState.selectedMessage,
                    !messageDetailController.showsRemoteImages(
                     for: message, global: appStore.loadRemoteImages, store: addressStore) {
                     Button("Show Images", systemImage: "photo") {
@@ -195,9 +194,9 @@ extension ContentView {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
-            .disabled(addressStore.selectedAddress == nil || addressStore.selectedMessage == nil)
+            .disabled(windowState.selectedAddress == nil || windowState.selectedMessage == nil)
 
-            if let selectedMessage = addressStore.selectedMessage, selectedMessage.hasAttachments {
+            if let selectedMessage = windowState.selectedMessage, selectedMessage.hasAttachments {
                 Button("Show attachments", systemImage: "paperclip") {
                     messageDetailController.showAttachmentsSheet = true
                 }
@@ -210,32 +209,32 @@ extension ContentView {
     private func MacOSMessagesToolbar() -> some ToolbarContent {
         ToolbarItemGroup(placement: .automatic) {
             Button {
-                addressesViewModel.selectedAddForInfoSheet = addressStore.selectedAddress!
+                addressesViewModel.selectedAddForInfoSheet = windowState.selectedAddress!
                 addressesViewModel.isAddressInfoSheetOpen = true
             } label: {
                 Label("Address Info", systemImage: "info.circle")
             }
             .help("Address Information")
-            .disabled(addressStore.selectedAddress == nil || addressStore.selectedAddress?.id == KUnifiedInboxId || addressStore.showUnifiedInbox)
+            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
 
             Button {
                 Task {
-                    if addressStore.selectedAddress?.id == KUnifiedInboxId || addressStore.showUnifiedInbox {
+                    if windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox {
                         await addressStore.fetchAddresses()
                     } else {
-                        await addressStore.fetchMessages(for: addressStore.selectedAddress!)
+                        await addressStore.fetchMessages(for: windowState.selectedAddress!)
                     }
                 }
             } label: {
                 Label("Refresh", systemImage: "arrow.clockwise.circle")
             }
             .help("Refresh messages")
-            .disabled(addressStore.selectedAddress == nil)
+            .disabled(windowState.selectedAddress == nil)
 
             Menu {
                 Button {
                     Task {
-                        await addressStore.toggleArchiveStatus(addressStore.selectedAddress!)
+                        await addressStore.toggleArchiveStatus(windowState.selectedAddress!)
                     }
                 } label: {
                     Label("Archive Address", systemImage: "archivebox")
@@ -243,7 +242,7 @@ extension ContentView {
                 .help("Archive address")
                 Button(role: .destructive) {
                     addressesViewModel.showDeleteAddressAlert = true
-                    addressesViewModel.selectedAddForDeletion = addressStore.selectedAddress!
+                    addressesViewModel.selectedAddForDeletion = windowState.selectedAddress!
                 } label: {
                     Label("Delete Address", systemImage: "trash")
                 }
@@ -251,7 +250,7 @@ extension ContentView {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
-            .disabled(addressStore.selectedAddress == nil || addressStore.selectedAddress?.id == KUnifiedInboxId || addressStore.showUnifiedInbox)
+            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
         }
     }
 
@@ -292,7 +291,7 @@ struct NewAddressBtn: View {
                         isHovering = value
                     })
                 }
-                .keyboardShortcut("N", modifiers: .command)
+                .keyboardShortcut("n", modifiers: [.command, .shift])
                 .buttonStyle(.plain)
 
                 Spacer()
@@ -301,7 +300,7 @@ struct NewAddressBtn: View {
                     Image(systemName: "folder.badge.plus")
                         .foregroundStyle(Color.accentColor)
                 }
-                .keyboardShortcut("F", modifiers: .command)
+                .keyboardShortcut("f", modifiers: [.command, .shift])
                 .buttonStyle(.plain)
             }
 

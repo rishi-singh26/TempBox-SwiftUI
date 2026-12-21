@@ -45,6 +45,7 @@ struct NetworkMonitorCheckView: View {
     NetworkMonitorCheckView()
         .environment(addressStore)
         .environment(AppStore())
+        .environment(WindowState(store: addressStore))
         .environment(AddressesViewModel())
         .environment(SettingsViewModel())
         .environment(MessagesViewModel())
