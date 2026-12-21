@@ -33,6 +33,31 @@ final class AddressStoreTests: XCTestCase {
                      networkMonitor: NetworkMonitor(fixedIsConnected: isConnected))
     }
 
+    // MARK: - remote images
+
+    func testShowsRemoteImages_combinesGlobalAddressAndOneOff() throws {
+        let sut = makeSUT()
+        let context = environment.container.mainContext
+        context.insert(makeAddress(id: "allowed"))
+        let blocked = makeAddress(id: "blocked")
+        blocked.blocksRemoteImages = true
+        context.insert(blocked)
+        try context.save()
+        let viewModel = MessageDetailViewModel()
+        let fromAllowed = Message(remoteId: "m1", addressId: "allowed")
+        let fromBlocked = Message(remoteId: "m2", addressId: "blocked")
+
+        XCTAssertTrue(viewModel.showsRemoteImages(for: fromAllowed, global: true, store: sut))
+        XCTAssertFalse(viewModel.showsRemoteImages(for: fromAllowed, global: false, store: sut))
+        XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
+        XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))
+
+        viewModel.imagesShownForMessageId = "m2"
+        XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
+        XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))
+        XCTAssertFalse(viewModel.showsRemoteImages(for: fromAllowed, global: false, store: sut))
+    }
+
     // MARK: - refresh
 
     func testFetchMessages_storesMessagesAndClearsSpinner() async throws {

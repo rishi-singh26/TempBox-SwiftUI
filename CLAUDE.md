@@ -41,11 +41,12 @@ User actions → AddressStore → MailActions (optimistic, rolls back) / Address
 - All REST calls go through `MailTMClient` (rate limit 7/s, 401 token refresh).
 - Live updates run in the foreground only: SSE for up to 12 addresses, 60 s polling for the rest. No background refresh or notifications.
 
-### SwiftData (`TempBoxSchemaV5`, two stores, one container)
+### SwiftData (`TempBoxSchemaV6`, two stores, one container)
 
 - `default.store` (CloudKit): `Address`, `Folder` — keep CloudKit-safe (defaults, optional relationships, no `#Unique`).
 - `mailbox.store` (local cache): `Message` (list row; `addressId` string, no relationship), `MessageBody`, `MailboxState` (unread counts).
 - Batch `delete(model:where:)` fails on `Message` (body relationship); delete object by object.
+- V6 redefines `Folder`/`Address`; the mailbox models are still the `TempBoxSchemaV5` types. Never edit a shipped version: add a new one.
 - `TempBoxMigrationPlan` extends `AddressMigrationPlan`. V4.1 → V5 stages messages in a file, imported by `LegacyMessageImporter`.
 - `Attachment` is only for old schema versions; views use `AttachmentInfo`.
 
@@ -74,7 +75,7 @@ Custom accent colors and app icons are gated behind in-app purchases managed by 
 
 ### Email web view
 
-`EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Known gap: a meta-refresh or form submit in an email can still reach the sender.
+`EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Per address, `Address.blocksRemoteImages` (synced) turns images off while the global setting is on. "Show Images" in the message menu (`MessageDetailViewModel.imagesShownForMessageId`, never saved) overrides both for the open email. Known gap: a meta-refresh or form submit in an email can still reach the sender.
 
 ### Accent color & app icons (iOS only)
 

@@ -248,6 +248,13 @@ final class AddressStore {
         addressService.isAddressUnique(email: email)
     }
 
+    /// The address's own image opt-out. The global setting is applied by the caller.
+    func blocksRemoteImages(addressId id: String) -> Bool {
+        let descriptor = FetchDescriptor<Address>(predicate: #Predicate { $0.id == id })
+        let addresses = (try? environment.container.mainContext.fetch(descriptor)) ?? []
+        return addresses.contains(where: \.blocksRemoteImages)
+    }
+
     func updateMessageSelection(message: Message?) async {
         guard let message else { return }
         let id = message.addressId

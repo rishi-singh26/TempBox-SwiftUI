@@ -15,6 +15,15 @@ class MessageDetailViewModel {
     var showMessageInfoSheet = false
     var showAttachmentsSheet = false
 
+    // MARK: - Remote images
+    /// Message the user chose "Show Images" for. Never saved.
+    var imagesShownForMessageId: String? = nil
+
+    func showsRemoteImages(for message: Message, global: Bool, store: AddressStore) -> Bool {
+        imagesShownForMessageId == message.remoteId
+            || (global && !store.blocksRemoteImages(addressId: message.addressId))
+    }
+
     // MARK: - Attachment View navigation properties
     var selectedAttachment: AttachmentInfo? = nil
 

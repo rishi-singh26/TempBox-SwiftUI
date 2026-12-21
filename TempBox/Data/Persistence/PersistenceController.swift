@@ -23,7 +23,7 @@ enum PersistenceController {
         directory: URL = .applicationSupportDirectory,
         cloudKit: ModelConfiguration.CloudKitDatabase = .automatic
     ) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: TempBoxSchemaV5.self)
+        let schema = Schema(versionedSchema: TempBoxSchemaV6.self)
         let librarySchema = Schema([Folder.self, Address.self])
         let mailboxSchema = Schema([Message.self, MessageBody.self, MailboxState.self])
 

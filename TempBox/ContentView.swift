@@ -185,6 +185,14 @@ extension ContentView {
                 }
                 .pickerStyle(.inline)
                 Divider()
+                if let message = addressStore.selectedMessage,
+                   !messageDetailController.showsRemoteImages(
+                    for: message, global: appStore.loadRemoteImages, store: addressStore) {
+                    Button("Show Images", systemImage: "photo") {
+                        messageDetailController.imagesShownForMessageId = message.remoteId
+                    }
+                    .help("Show images in this email")
+                }
                 Button("Message Information", systemImage: "info.circle") {
                     messageDetailController.showMessageInfoSheet = true
                 }
