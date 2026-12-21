@@ -12,7 +12,7 @@ enum EmailHTML {
     /// Remote images, which can also track that an email was opened, are blocked unless the user allows them.
     static func contentSecurityPolicy(allowRemoteImages: Bool = false) -> String {
         let images = allowRemoteImages ? "img-src https: data:" : "img-src data:"
-        return #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; \#(images); style-src 'unsafe-inline'; font-src data:">"#
+        return #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; \#(images); style-src 'unsafe-inline'; font-src data:; form-action 'none'">"#
     }
 
     /// The HTML part, or the plain-text part (escaped, in a `<pre>`) when the email has no HTML.

@@ -46,11 +46,27 @@ struct WebView: PlatformViewRepresentable {
         return coordinator
     }
 
-    func makeView(context: Context) -> PlatformWebView {
+    /// Email content is untrusted: no scripts, and nothing it loads is kept after the view goes away.
+    static func makeConfiguration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
-        // Email content is untrusted. This does not affect evaluateJavaScript calls made by the app.
+        // This does not affect evaluateJavaScript calls made by the app.
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        let webView = WKWebView(frame: .zero, configuration: config)
+        // No cookies or cache shared between emails, which senders could use to link opens.
+        config.websiteDataStore = .nonPersistent()
+        return config
+    }
+
+    /// Removes what earlier versions saved in the persistent store. Runs once per launch.
+    private static let removeStoredWebsiteData: Void = {
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                                modifiedSince: .distantPast) {}
+    }()
+
+    func makeView(context: Context) -> PlatformWebView {
+        _ = Self.removeStoredWebsiteData
+        let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
+        // A preview would load the link without asking.
+        webView.allowsLinkPreview = false
         
         // Apply appearance settings
         applyAppearance(to: webView)
@@ -61,8 +77,7 @@ struct WebView: PlatformViewRepresentable {
 #endif
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
-        context.coordinator.loadedHTML = html
-        webView.loadHTMLString(html, baseURL: nil)
+        context.coordinator.load(html, in: webView)
         return webView
     }
 
@@ -71,8 +86,7 @@ struct WebView: PlatformViewRepresentable {
         applyAppearance(to: webView)
         // Reloading on every SwiftUI update flickers and resets the scroll position.
         guard context.coordinator.loadedHTML != html else { return }
-        context.coordinator.loadedHTML = html
-        webView.loadHTMLString(html, baseURL: nil)
+        context.coordinator.load(html, in: webView)
     }
     
     private func applyAppearance(to webView: WKWebView) {
@@ -119,27 +133,53 @@ struct WebView: PlatformViewRepresentable {
         weak var webView: WKWebView?
         var loadedHTML: String?
         
+        /// Set while the app's own content is loading.
+        private var contentNavigation: WKNavigation?
+        /// Replaced by tests, so they never show an alert.
+        var openExternally: ((URL) -> Void)?
+
+        func load(_ html: String, in webView: WKWebView) {
+            loadedHTML = html
+            contentNavigation = webView.loadHTMLString(html, baseURL: nil)
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            
-            guard let url = navigationAction.request.url else {
+            let url = navigationAction.request.url
+            switch EmailNavigationPolicy.decide(type: navigationAction.navigationType, url: url,
+                                                hasTargetFrame: navigationAction.targetFrame != nil,
+                                                isLoadingContent: contentNavigation != nil) {
+            case .allow:
                 decisionHandler(.allow)
-                return
-            }
-            
-            // Prevent all external navigations (including redirects)
-            if navigationAction.navigationType == .linkActivated {
-                // Intercept and confirm before opening externally
+            case .cancel:
                 decisionHandler(.cancel)
-                confirmAndOpenExternally(url: url)
-            } else if navigationAction.targetFrame == nil {
-                // Handles _blank targets, cancel and open externally
+            case .openExternally:
                 decisionHandler(.cancel)
-                confirmAndOpenExternally(url: url)
-            } else {
-                // Allow initial email content only
-                decisionHandler(.allow)
+                guard let url else { return }
+                if let openExternally {
+                    openExternally(url)
+                } else {
+                    confirmAndOpenExternally(url: url)
+                }
             }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            contentLoadEnded(navigation)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            contentLoadEnded(navigation)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            contentLoadEnded(navigation)
+        }
+
+        /// A superseded load ends too, and must not close the window of the newer one.
+        private func contentLoadEnded(_ navigation: WKNavigation?) {
+            if navigation === contentNavigation { contentNavigation = nil }
         }
         
         private func confirmAndOpenExternally(url: URL) {

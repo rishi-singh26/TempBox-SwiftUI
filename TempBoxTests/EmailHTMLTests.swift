@@ -68,6 +68,7 @@ final class EmailHTMLTests: XCTestCase {
         XCTAssertTrue(csp.contains("Content-Security-Policy"))
         XCTAssertTrue(csp.contains("default-src 'none'"))
         XCTAssertTrue(csp.contains("img-src data:"))
+        XCTAssertTrue(csp.contains("form-action 'none'"), "default-src does not cover forms")
         XCTAssertFalse(csp.contains("http:") || csp.contains("https:") || csp.contains("*"),
                        "No remote origin may be allowed")
         XCTAssertFalse(csp.contains("script-src"))

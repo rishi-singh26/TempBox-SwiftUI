@@ -76,7 +76,7 @@ Custom accent colors and app icons are gated behind in-app purchases managed by 
 
 ### Email web view
 
-`EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Per address, `Address.blocksRemoteImages` (synced) turns images off while the global setting is on. "Show Images" in the message menu (`MessageDetailViewModel.imagesShownForMessageId`, never saved) overrides both for the open email. Known gap: a meta-refresh or form submit in an email can still reach the sender.
+`EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Per address, `Address.blocksRemoteImages` (synced) turns images off while the global setting is on. "Show Images" in the message menu (`MessageDetailViewModel.imagesShownForMessageId`, never saved) overrides both for the open email. `EmailNavigationPolicy` only lets the app's own HTML load and in-page anchors scroll; link taps (http, https, mailto, tel) open outside after confirmation. The data store is non-persistent and link previews are off.
 
 ### Accent color & app icons (iOS only)
 
