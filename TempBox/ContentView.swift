@@ -116,7 +116,7 @@ extension ContentView {
                         MessagesView()
                     }
                 } else {
-                    List { Text("Please select an address") }
+                    NoAddressSelectedView()
                 }
             }
             .toolbar(content: MacOSMessagesToolbar)

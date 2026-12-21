@@ -27,25 +27,27 @@ struct ManageFoldersView: View {
 #if os(iOS)
     @ViewBuilder
     private func IOSView() -> some View {
-        List {
-            if !folders.isEmpty {
-                ForEach(folders, id: \.self) { folder in
-                    DisclosureGroup {
-                        IOSAddressesList(folder: folder)
-                    } label: {
-                        Label(folder.name, systemImage: folder.id.contains(KQuickAddressesFolderIdPrefix) ? "bolt.square" : "folder")
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    deleteFolder(folder)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
+        Group {
+            if folders.isEmpty {
+                EmptyFoldersView()
+            } else {
+                List {
+                    ForEach(folders, id: \.self) { folder in
+                        DisclosureGroup {
+                            IOSAddressesList(folder: folder)
+                        } label: {
+                            Label(folder.name, systemImage: folder.id.contains(KQuickAddressesFolderIdPrefix) ? "bolt.square" : "folder")
+                                .swipeActions {
+                                    Button(role: .destructive) {
+                                        deleteFolder(folder)
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                    .help("Delete Folder")
                                 }
-                                .help("Delete Folder")
-                            }
+                        }
                     }
                 }
-            } else {
-                Text("No folders")
             }
         }
         .navigationTitle("Manage Folders")
@@ -74,23 +76,25 @@ struct ManageFoldersView: View {
 #if os(macOS)
     @ViewBuilder
     private func MacOSView() -> some View {
-        List {
-            if !folders.isEmpty {
-                ForEach(folders, id: \.self) { (folder: Folder) in
-                    DisclosureGroup(
-                        content: {
-                            MacAddressesList(folder: folder)
-                        },
-                        label: {
-                            FolderTile(folder: folder)
-                        }
-                    )
-                }
+        Group {
+            if folders.isEmpty {
+                EmptyFoldersView()
             } else {
-                Text("No folders")
+                List {
+                    ForEach(folders, id: \.self) { (folder: Folder) in
+                        DisclosureGroup(
+                            content: {
+                                MacAddressesList(folder: folder)
+                            },
+                            label: {
+                                FolderTile(folder: folder)
+                            }
+                        )
+                    }
+                }
+                .listStyle(.inset)
             }
         }
-        .listStyle(.inset)
         .navigationTitle("Manage Folders")
     }
     
@@ -136,6 +140,15 @@ struct ManageFoldersView: View {
         }
     }
 #endif
+    
+    private func EmptyFoldersView() -> some View {
+        ContentUnavailableView(
+            "No Folders",
+            systemImage: "folder",
+            description: Text("Folders you create appear here, where you can delete them or remove their addresses.")
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
     
     private func deleteFolder(_ folder: Folder) {
         modelContext.delete(folder)

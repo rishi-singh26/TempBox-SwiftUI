@@ -38,12 +38,14 @@ private struct MessagesQueryList: View {
     @Query private var messages: [Message]
 
     private let limit: Int
+    private let searchText: String
     private let selection: Binding<Message?>
     private let onReachEnd: () -> Void
 
     init(accountIds: [String], search: String, limit: Int, selection: Binding<Message?>,
          onReachEnd: @escaping () -> Void) {
         self.limit = limit
+        self.searchText = search.trimmingCharacters(in: .whitespaces)
         self.selection = selection
         self.onReachEnd = onReachEnd
 
@@ -65,7 +67,9 @@ private struct MessagesQueryList: View {
     var body: some View {
         Group {
             if messages.isEmpty {
-                List { Text("No messages") }
+                // Still a List, so pull to refresh works on an empty inbox.
+                List {}
+                    .overlay { emptyState }
             } else {
 #if os(iOS)
                 List(messages) { message in
@@ -81,6 +85,19 @@ private struct MessagesQueryList: View {
             }
         }
         .listStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if searchText.isEmpty {
+            ContentUnavailableView(
+                "No Messages",
+                systemImage: "envelope",
+                description: Text("New messages appear here.")
+            )
+        } else {
+            ContentUnavailableView.search(text: searchText)
+        }
     }
 
     private func row(_ message: Message) -> some View {

@@ -20,9 +20,13 @@ struct MessageDetailView: View {
             MessageViewBuilder(message: safeMessage)
         } else {
             if addressStore.selectedAddress == nil {
-                Text("Please select a address")
+                NoAddressSelectedView()
             } else {
-                Text("Please select a message")
+                ContentUnavailableView(
+                    "No Message Selected",
+                    systemImage: "envelope.open",
+                    description: Text("Select a message to read it.")
+                )
             }
         }
     }
