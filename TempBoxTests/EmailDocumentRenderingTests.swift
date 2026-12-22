@@ -148,6 +148,33 @@ final class EmailDocumentRenderingTests: XCTestCase {
         XCTAssertTrue(reset, "Another email starts at the top")
     }
 
+    func testProcessCrashReloadsOnlyOnce() async throws {
+        try await render(text: "hello")
+        coordinator.webViewWebContentProcessDidTerminate(webView)
+        XCTAssertTrue(webView.isLoading, "First crash reloads the email")
+        _ = await waitUntil { !self.webView.isLoading }
+        try await assertHeaderShows("after reload")
+        coordinator.webViewWebContentProcessDidTerminate(webView)
+        XCTAssertFalse(webView.isLoading, "A second crash does not loop")
+    }
+
+    func testPDFIsSplitIntoLetterPages() throws {
+        var box = CGRect(x: 0, y: 0, width: 600, height: 2500)
+        let data = NSMutableData()
+        let context = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, nil)!
+        context.beginPDFPage(nil)
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(box)
+        context.endPDFPage()
+        context.closePDF()
+
+        let paged = try XCTUnwrap(PDFPagination.paginate(data as Data))
+        let document = try XCTUnwrap(CGPDFDocument(try XCTUnwrap(CGDataProvider(data: paged as CFData))))
+        XCTAssertEqual(document.numberOfPages, 4)  // 2500 pt at 90% = 2250; 720 pt per page
+        let size = try XCTUnwrap(document.page(at: 1)).getBoxRect(.mediaBox).size
+        XCTAssertEqual(size, CGSize(width: 612, height: 792))
+    }
+
     func testHeaderIsFlush() async throws {
         try await render(text: "hello")
         let radius = try await js("getComputedStyle(\(card)).borderTopLeftRadius")

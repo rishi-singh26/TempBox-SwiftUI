@@ -198,7 +198,7 @@ struct ExportAddressesView: View {
         @Bindable var settingsViewModel = settingsViewModel
         Group {
             if settingsViewModel.selectedExportType == .encoded {
-                EmptyView()
+                Color.clear
                     .fileExporter(
                         isPresented: $settingsViewModel.isExportingTextFile,
                         document: settingsViewModel.textFileDocument,
@@ -207,7 +207,7 @@ struct ExportAddressesView: View {
                         onCompletion: settingsViewModel.handleExport
                     )
             } else if settingsViewModel.selectedExportType == .JSON {
-                EmptyView()
+                Color.clear
                     .fileExporter(
                         isPresented: $settingsViewModel.isExportingJSONFile,
                         document: settingsViewModel.jsonFileDocument,
@@ -216,7 +216,7 @@ struct ExportAddressesView: View {
                         onCompletion: settingsViewModel.handleExport
                     )
             } else if settingsViewModel.selectedExportType == .CSV {
-                EmptyView()
+                Color.clear
                     .fileExporter(
                         isPresented: $settingsViewModel.isExportingCSVFile,
                         document: settingsViewModel.csvFileDocument,

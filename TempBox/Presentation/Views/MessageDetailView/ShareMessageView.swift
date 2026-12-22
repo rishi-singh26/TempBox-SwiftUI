@@ -28,7 +28,7 @@ struct ShareMessageView: View {
         .onDisappear(perform: messageDetailController.resetMessageData)
         .background(content: {
             if messageDetailController.showEMLExporter {
-                EmptyView()
+                Color.clear
                     .foregroundStyle(.background)
                     .fileExporter(
                         isPresented: $messageDetailController.showEMLExporter,
@@ -40,7 +40,7 @@ struct ShareMessageView: View {
                     }
             }
             if messageDetailController.showPDFExporter {
-                EmptyView()
+                Color.clear
                     .fileExporter(
                         isPresented: $messageDetailController.showPDFExporter,
                         document: MyFileDocument(data: messageDetailController.messagePDFData),
@@ -66,7 +66,7 @@ struct ShareMessageView: View {
                     }
                     .help("Save as a email file")
                     .buttonStyle(.plain)
-                    .disabled(messageDetailController.isLoadingMessageData)
+                    .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messageEMLData.isEmpty)
                     
                     ShareLink(item: messageDetailController.messageEMLURL ?? URL.temporaryDirectory) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -83,7 +83,7 @@ struct ShareMessageView: View {
                     }
                     .help("Save as a pdf file")
                     .buttonStyle(.plain)
-                    .disabled(messageDetailController.isLoadingMessageData)
+                    .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messagePDFData.isEmpty)
                     
                     ShareLink(item: messageDetailController.messagePDFURL ?? URL.temporaryDirectory) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -139,7 +139,7 @@ struct ShareMessageView: View {
                             Text("Save .eml file")
                         }
                         .help("Save as a email file")
-                        .disabled(messageDetailController.isLoadingMessageData)
+                        .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messageEMLData.isEmpty)
                     }
                     Divider()
                     HStack {
@@ -163,7 +163,7 @@ struct ShareMessageView: View {
                             Text("Save .pdf file")
                         }
                         .help("Save as a pdf file")
-                        .disabled(messageDetailController.isLoadingMessageData)
+                        .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messagePDFData.isEmpty)
                     }
                     Divider()
                     HStack {

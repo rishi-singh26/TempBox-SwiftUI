@@ -15,7 +15,7 @@ extension View {
         }
         #elseif os(macOS)
         self.background(
-            EmptyView()
+            Color.clear
                 .sheet(isPresented: isPresented) {
                     ShareSheet(items: items)
                         .frame(width: 1, height: 1) // Minimal frame for macOS
