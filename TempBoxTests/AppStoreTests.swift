@@ -46,6 +46,46 @@ final class AppStoreTests: XCTestCase {
         XCTAssertFalse(makeSUT().checkForUpdatesAutomatically)
     }
 
+    @MainActor
+    func testResetAllDefaultsRestoresFirstLaunchState() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        sut.showImagesBlockedBanner = false
+        sut.checkForUpdatesAutomatically = false
+        sut.webViewAppearence = WebViewColorScheme.dark.rawValue
+        sut.selectedAccentColorData = AppStore.defaultAccentColors[1]
+        sut.hideOnboardingSheet()
+        defaults.set("2027.2", forKey: "versionCheck.snoozedVersion")
+        defaults.set(true, forKey: "hasTippedSmall")
+
+        sut.resetAllDefaults()
+
+        XCTAssertFalse(sut.loadRemoteImages)
+        XCTAssertTrue(sut.showImagesBlockedBanner)
+        XCTAssertTrue(sut.checkForUpdatesAutomatically)
+        XCTAssertEqual(sut.webViewAppearence, WebViewColorScheme.system.rawValue)
+        XCTAssertEqual(sut.selectedAccentColorData.id, AppStore.defaultAccentColors[0].id)
+        for key in ["loadRemoteImages", "showImagesBlockedBanner", "checkForUpdatesAutomatically", "webViewAppearence",
+                    "accentColorData", "seenOnBoardingView2.0.7", "versionCheck.snoozedVersion"] {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+        XCTAssertTrue(defaults.bool(forKey: "hasTippedSmall"), "tip flags are not part of Reset All")
+        // A new store reads the same first-launch values.
+        let fresh = makeSUT()
+        XCTAssertTrue(fresh.showImagesBlockedBanner)
+        XCTAssertEqual(fresh.selectedAccentColorData.id, AppStore.defaultAccentColors[0].id)
+    }
+
+    @MainActor
+    func testResetOneGroupLeavesOthers() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        sut.checkForUpdatesAutomatically = false
+        sut.resetDefaults(.emails)
+        XCTAssertFalse(sut.loadRemoteImages)
+        XCTAssertFalse(sut.checkForUpdatesAutomatically)
+    }
+
     // MARK: - Init defaults
 
     @MainActor
