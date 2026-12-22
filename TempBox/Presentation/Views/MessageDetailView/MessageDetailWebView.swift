@@ -38,7 +38,8 @@ struct MessageDetailWebView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if messageDetailController.canShowImages(
+            if appStore.showImagesBlockedBanner,
+               messageDetailController.canShowImages(
                 for: message, global: appStore.loadRemoteImages, store: addressStore) {
                 ImagesBlockedBar {
                     messageDetailController.imagesShownForMessageId = message.remoteId

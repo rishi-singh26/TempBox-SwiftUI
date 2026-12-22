@@ -85,6 +85,33 @@ final class AppStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testShowImagesBlockedBanner_isOnByDefault() {
+        XCTAssertTrue(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_restoredFromDefaults() {
+        defaults.set(false, forKey: "showImagesBlockedBanner")
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_changeIsPersisted() {
+        let sut = makeSUT()
+        sut.showImagesBlockedBanner = false
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
+        sut.showImagesBlockedBanner = true
+        XCTAssertTrue(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_doesNotAffectLoadRemoteImages() {
+        let sut = makeSUT()
+        sut.showImagesBlockedBanner = false
+        XCTAssertFalse(makeSUT().loadRemoteImages)
+    }
+
+    @MainActor
     func testInit_selectedAccentColor_defaultsToFirst() {
         let sut = makeSUT()
         XCTAssertEqual(sut.selectedAccentColorData.id, AppStore.defaultAccentColors.first!.id)
