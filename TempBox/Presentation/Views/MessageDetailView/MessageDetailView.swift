@@ -88,7 +88,7 @@ struct MessageDetailView: View {
                         }
                         .help("Show images in this email")
                     }
-                    Button("Message Information", systemImage: "info.circle") {
+                    Button("Message Information", systemImage: "info") {
                         messageDetailController.showMessageInfoSheet = true
                     }
                     .help("Show message information")
@@ -98,11 +98,12 @@ struct MessageDetailView: View {
                     }
                     .help("Share email")
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
             }
         })
-        .preferredColorScheme(emailColorScheme)
+        // Only when the user chose a theme; pinning the system one would ignore later system changes.
+        .preferredColorScheme(appStore.webViewColorScheme == .system ? nil : emailColorScheme)
 #endif
     }
 
@@ -131,15 +132,10 @@ private struct MessageContentView: View {
         _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
     }
 
-    private var displayHTML: String? {
-        guard let body = bodies.first else { return nil }
-        return EmailHTML.displayHTML(html: body.htmlString, text: body.text)
-    }
-
     var body: some View {
         Group {
-            if let html = displayHTML {
-                MessageDetailWebView(message: message, html: html)
+            if let body = bodies.first {
+                MessageDetailWebView(message: message, html: body.htmlString, text: body.text)
             } else {
                 Spacer()
             }

@@ -182,7 +182,7 @@ extension ContentView {
                     }
                     .help("Show images in this email")
                 }
-                Button("Message Information", systemImage: "info.circle") {
+                Button("Message Information", systemImage: "info") {
                     messageDetailController.showMessageInfoSheet = true
                 }
                 .help("Show message information")
@@ -192,7 +192,7 @@ extension ContentView {
                 }
                 .help("Share email")
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
             }
             .disabled(windowState.selectedAddress == nil || windowState.selectedMessage == nil)
 
@@ -212,7 +212,7 @@ extension ContentView {
                 addressesViewModel.selectedAddForInfoSheet = windowState.selectedAddress!
                 addressesViewModel.isAddressInfoSheetOpen = true
             } label: {
-                Label("Address Info", systemImage: "info.circle")
+                Label("Address Info", systemImage: "info")
             }
             .help("Address Information")
             .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
@@ -226,7 +226,7 @@ extension ContentView {
                     }
                 }
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise.circle")
+                Label("Refresh", systemImage: "arrow.clockwise")
             }
             .help("Refresh messages")
             .disabled(windowState.selectedAddress == nil)
@@ -248,7 +248,7 @@ extension ContentView {
                 }
                 .help("Delete address")
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
             }
             .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
         }

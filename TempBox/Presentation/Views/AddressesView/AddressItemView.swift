@@ -120,7 +120,7 @@ struct AddressItemView: View {
                 await addressStore.fetchMessages(for: address)
             }
         } label: {
-            Label("Refresh", systemImage: "arrow.clockwise.circle")
+            Label("Refresh", systemImage: "arrow.clockwise")
         }
         .help("Refresh address inbox")
         .tint(addTint ? .blue : nil)

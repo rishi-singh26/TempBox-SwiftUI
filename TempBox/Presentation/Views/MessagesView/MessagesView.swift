@@ -48,7 +48,7 @@ struct MessagesView: View {
         .toolbar(content: {
             if !windowState.showUnifiedInbox {
                 ToolbarItem {
-                    Button("Address Information", systemImage: "info.circle") {
+                    Button("Address Information", systemImage: "info") {
                         addressesViewModel.selectedAddForInfoSheet = address
                         addressesViewModel.isAddressInfoSheetOpen = true
                     }

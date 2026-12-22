@@ -11,8 +11,8 @@ import XCTest
 final class EmailHTMLTests: XCTestCase {
 
     private func header(name: String = "Alice", address: String = "alice@test.io",
-                        subject: String = "Hello", date: String = "Today", dark: Bool = false) -> String {
-        EmailHTML.header(senderName: name, senderAddress: address, subject: subject, dateText: date, isDark: dark)
+                        subject: String = "Hello", date: String = "Today") -> String {
+        EmailHTML.header(senderName: name, senderAddress: address, subject: subject, dateText: date)
     }
 
     // MARK: - header escaping
@@ -55,10 +55,14 @@ final class EmailHTMLTests: XCTestCase {
         XCTAssertTrue(header(date: "14th Dec, 10:00").contains("14th Dec, 10:00"))
     }
 
-    func testHeader_usesColorsForAppearance() {
-        XCTAssertTrue(header(dark: true).contains("#1a1a1a"))
-        XCTAssertFalse(header(dark: true).contains("background: #ffffff"))
-        XCTAssertTrue(header(dark: false).contains("#ffffff"))
+    func testHeader_followsTheThemeThroughCSS() {
+        let html = header()
+        XCTAssertTrue(html.contains("prefers-color-scheme: dark"))
+        XCTAssertTrue(html.contains("shadowrootmode=\"open\""), "Isolated from the email's CSS")
+    }
+
+    func testHeader_escapesDate() {
+        XCTAssertFalse(header(date: "<b>x</b>").contains("<b>"))
     }
 
     // MARK: - Content policy
@@ -102,38 +106,82 @@ final class EmailHTMLTests: XCTestCase {
         }
     }
 
-    // MARK: - displayHTML
+    // MARK: - appearance
 
-    func testDisplayHTML_prefersHTML() {
-        XCTAssertEqual(EmailHTML.displayHTML(html: "<p>hi</p>", text: "hi"), "<p>hi</p>")
+    func testAppearance_plainHTMLFollowsTheTheme() {
+        XCTAssertEqual(EmailHTML.appearance(ofHTML: "<p>Hello <b>there</b></p>"), .plain)
+        XCTAssertEqual(EmailHTML.appearance(ofHTML: "<div dir=\"ltr\">hi</div>"), .plain)
     }
 
-    func testDisplayHTML_emptyHTML_fallsBackToEscapedText() throws {
-        let result = try XCTUnwrap(EmailHTML.displayHTML(html: "", text: "a < b & c"))
-        XCTAssertTrue(result.hasPrefix("<pre"))
-        XCTAssertTrue(result.contains("a &lt; b &amp; c"))
-        XCTAssertFalse(result.contains("a < b"))
+    func testAppearance_stylingMakesItStyled() {
+        for html in ["<style>p{}</style><p>x", "<p style=\"color:red\">x", "<STYLE>p{}</STYLE>",
+                     "<body bgcolor=\"#eee\">x", "<font color=red>x</font>", "<table background=\"a.png\">"] {
+            XCTAssertEqual(EmailHTML.appearance(ofHTML: html), .styled, html)
+        }
     }
 
-    func testDisplayHTML_whitespaceOnlyHTML_fallsBackToText() throws {
-        let result = try XCTUnwrap(EmailHTML.displayHTML(html: " \n\t ", text: "plain body"))
-        XCTAssertTrue(result.contains("plain body"))
+    func testAppearance_darkSupportIsAdaptive() {
+        XCTAssertEqual(EmailHTML.appearance(ofHTML: "<style>@media (prefers-color-scheme: dark){p{}}</style>"), .adaptive)
+        XCTAssertEqual(EmailHTML.appearance(ofHTML: "<meta name=\"color-scheme\" content=\"light dark\"><p style=\"x\">"), .adaptive)
     }
 
-    func testDisplayHTML_nilHTML_usesText() throws {
-        let result = try XCTUnwrap(EmailHTML.displayHTML(html: nil, text: "plain body"))
-        XCTAssertTrue(result.contains("plain body"))
+    func testAppearance_dataAttributesAreNotStyling() {
+        XCTAssertEqual(EmailHTML.appearance(ofHTML: "<p data-style=\"x\" data-color=\"y\">hi</p>"), .plain)
     }
 
-    func testDisplayHTML_textCannotInjectMarkup() throws {
-        let result = try XCTUnwrap(EmailHTML.displayHTML(html: nil, text: "</pre><script>x()</script>"))
-        XCTAssertFalse(result.contains("<script>"))
-        XCTAssertEqual(result.components(separatedBy: "</pre>").count, 2, "Only the closing tag we add")
+    // MARK: - document
+
+    private func document(html: String? = nil, text: String? = nil, images: Bool = false) -> String {
+        EmailHTML.document(html: html, text: text, senderName: "Alice", senderAddress: "alice@test.io",
+                           subject: "Hello", dateText: "Today", allowRemoteImages: images)
     }
 
-    func testDisplayHTML_nothingToShow() {
-        XCTAssertNil(EmailHTML.displayHTML(html: nil, text: nil))
-        XCTAssertNil(EmailHTML.displayHTML(html: nil, text: "  "))
-        XCTAssertEqual(EmailHTML.displayHTML(html: "", text: nil), "")
+    func testDocument_securityPolicyComesBeforeAnyEmailContent() throws {
+        let doc = document(html: "<p id=\"marker\">x</p>")
+        let policy = try XCTUnwrap(doc.range(of: "Content-Security-Policy"))
+        let marker = try XCTUnwrap(doc.range(of: "marker"))
+        XCTAssertLessThan(policy.lowerBound, marker.lowerBound)
+        XCTAssertTrue(doc.hasPrefix("<!DOCTYPE html PUBLIC"))
+        XCTAssertTrue(document(images: true).contains("img-src https: data:"))
+        XCTAssertTrue(document().contains("img-src data:;"))
+    }
+
+    func testDocument_plainTextIsEscapedAndWrapped() throws {
+        let doc = document(text: "</pre><script>x()</script> a < b")
+        XCTAssertFalse(doc.contains("<script>"))
+        XCTAssertTrue(doc.contains("&lt;/pre&gt;&lt;script&gt;"))
+        XCTAssertEqual(doc.components(separatedBy: "</pre>").count, 2, "Only the closing tag we add")
+    }
+
+    func testDocument_prefersHTMLAndFallsBackToText() {
+        XCTAssertTrue(document(html: "<p>from html</p>", text: "from text").contains("from html"))
+        XCTAssertFalse(document(html: "<p>from html</p>", text: "from text").contains("from text"))
+        XCTAssertTrue(document(html: " \n\t ", text: "from text").contains("from text"))
+        XCTAssertTrue(document(html: nil, text: "from text").contains("from text"))
+    }
+
+    func testDocument_emptyEmailStillShowsTheHeader() {
+        for doc in [document(), document(html: "", text: "  ")] {
+            XCTAssertTrue(doc.contains("This email has no content."))
+            XCTAssertTrue(doc.contains("alice@test.io"))
+        }
+    }
+
+    func testDocument_everyKindHasTheHeader() {
+        for doc in [document(html: "<p>x</p>"), document(html: "<p style=\"a\">x</p>"),
+                    document(html: "<BODY>x</BODY>"), document(text: "x")] {
+            XCTAssertTrue(doc.contains("<tempbox-header>"))
+        }
+    }
+
+    func testDocument_onlyPlainEmailsAreColoured() {
+        XCTAssertTrue(document(text: "x").contains("color-scheme: light dark"))
+        XCTAssertTrue(document(text: "x").contains("html { background: #ffffff"))
+        let styled = document(html: "<p style=\"a\">x</p>")
+        XCTAssertTrue(styled.contains("color-scheme: light;"))
+        XCTAssertFalse(styled.contains("html { background"), "Would override a bgcolor attribute")
+        let adaptive = document(html: "<style>@media (prefers-color-scheme: dark){}</style>")
+        XCTAssertTrue(adaptive.contains("color-scheme: light dark"))
+        XCTAssertFalse(adaptive.contains("html { background"))
     }
 }
