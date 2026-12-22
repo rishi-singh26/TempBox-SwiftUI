@@ -55,6 +55,11 @@ enum SubjectTitle {
         return CGFloat(value)
     }
 
+    /// The page has moved under the bars at all (more than a point), so they should show a background.
+    static func isScrolled(offsetY: CGFloat, topInset: CGFloat) -> Bool {
+        offsetY + topInset > 1
+    }
+
     /// Hidden once the page edge under the bars has reached the bottom of the header.
     /// - Parameters:
     ///   - offsetY: `contentOffset.y`
@@ -312,7 +317,7 @@ struct WebView: PlatformViewRepresentable {
             measureGeneration += 1
             subjectBottom = nil
             measuredWidth = 0
-            controller?.setSubjectHidden(false)
+            controller?.resetScrollState()
         }
 
         private func scrollChanged() {
@@ -337,8 +342,11 @@ struct WebView: PlatformViewRepresentable {
         }
 
         private func updateSubjectVisibility() {
-            guard let webView, let subjectBottom else { return }
+            guard let webView else { return }
             let scrollView = webView.scrollView
+            controller?.setScrolled(SubjectTitle.isScrolled(
+                offsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top))
+            guard let subjectBottom else { return }
             controller?.setSubjectHidden(SubjectTitle.isHidden(
                 offsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top,
                 zoomScale: scrollView.zoomScale, subjectBottom: subjectBottom))
@@ -509,21 +517,42 @@ final class WebViewController: ObservableObject {
     @Published var findFocusRequest = 0
     /// iOS: the subject line has scrolled under the navigation bar, so the title shows it.
     @Published private(set) var isSubjectHidden = false
+    /// iOS: the page has started to scroll under the bars, so the top bar shows its background.
+    @Published private(set) var isScrolled = false
 
     private var subjectHiddenTarget = false
-    private var subjectUpdateScheduled = false
+    private var scrolledTarget = false
+    private var updateScheduled = false
 
-    /// Called while scrolling and while views are being updated, where publishing straight away
-    /// is not allowed. The latest value wins and only a change is published, so scrolling does
-    /// not redraw views.
     func setSubjectHidden(_ hidden: Bool) {
         subjectHiddenTarget = hidden
-        guard hidden != isSubjectHidden, !subjectUpdateScheduled else { return }
-        subjectUpdateScheduled = true
+        scheduleUpdate()
+    }
+
+    func setScrolled(_ scrolled: Bool) {
+        scrolledTarget = scrolled
+        scheduleUpdate()
+    }
+
+    /// A new page starts at the top.
+    func resetScrollState() {
+        subjectHiddenTarget = false
+        scrolledTarget = false
+        scheduleUpdate()
+    }
+
+    /// Called while scrolling and while views are being updated, where publishing straight away
+    /// is not allowed. The latest values win and only a change is published, so scrolling does
+    /// not redraw views.
+    private func scheduleUpdate() {
+        guard !updateScheduled,
+              subjectHiddenTarget != isSubjectHidden || scrolledTarget != isScrolled else { return }
+        updateScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.subjectUpdateScheduled = false
+            self.updateScheduled = false
             if self.isSubjectHidden != self.subjectHiddenTarget { self.isSubjectHidden = self.subjectHiddenTarget }
+            if self.isScrolled != self.scrolledTarget { self.isScrolled = self.scrolledTarget }
         }
     }
 

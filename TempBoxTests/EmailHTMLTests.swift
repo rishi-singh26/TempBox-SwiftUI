@@ -333,6 +333,22 @@ final class SubjectTitleTests: XCTestCase {
         XCTAssertFalse(SubjectTitle.isHidden(offsetY: -300, topInset: 100, zoomScale: 1, subjectBottom: 120))
     }
 
+    func testIsScrolled_startsAfterAPoint() {
+        XCTAssertFalse(SubjectTitle.isScrolled(offsetY: -100, topInset: 100))
+        XCTAssertFalse(SubjectTitle.isScrolled(offsetY: -99, topInset: 100), "1 pt is within rounding")
+        XCTAssertTrue(SubjectTitle.isScrolled(offsetY: -98, topInset: 100))
+        XCTAssertTrue(SubjectTitle.isScrolled(offsetY: 500, topInset: 100))
+    }
+
+    func testIsScrolled_bounceAtTheTopIsNotScrolled() {
+        XCTAssertFalse(SubjectTitle.isScrolled(offsetY: -250, topInset: 100))
+    }
+
+    func testIsScrolled_bannerInsetMovesTheRestPosition() {
+        XCTAssertFalse(SubjectTitle.isScrolled(offsetY: -130, topInset: 130))
+        XCTAssertTrue(SubjectTitle.isScrolled(offsetY: -120, topInset: 130))
+    }
+
     func testIsHidden_survivesAZeroZoomScale() {
         XCTAssertTrue(SubjectTitle.isHidden(offsetY: 1, topInset: 0, zoomScale: 0, subjectBottom: 1))
     }
@@ -386,5 +402,52 @@ final class WebViewControllerSubjectTests: XCTestCase {
         controller.setSubjectHidden(true)
         await settle()
         XCTAssertTrue(controller.isSubjectHidden)
+    }
+
+    func testScrolledPublishesAfterTheCurrentUpdateEnds() async {
+        let controller = WebViewController()
+        controller.setScrolled(true)
+        XCTAssertFalse(controller.isScrolled)
+        await settle()
+        XCTAssertTrue(controller.isScrolled)
+        XCTAssertFalse(controller.isSubjectHidden, "independent of the subject")
+    }
+
+    func testScrolledAndSubjectAreIndependent() async {
+        let controller = WebViewController()
+        controller.setScrolled(true)
+        controller.setSubjectHidden(true)
+        await settle()
+        controller.setSubjectHidden(false)
+        await settle()
+        XCTAssertTrue(controller.isScrolled)
+        XCTAssertFalse(controller.isSubjectHidden)
+    }
+
+    func testResetClearsBothAndBeatsAPendingUpdate() async {
+        let controller = WebViewController()
+        controller.setScrolled(true)
+        controller.setSubjectHidden(true)
+        await settle()
+        controller.resetScrollState()
+        await settle()
+        XCTAssertFalse(controller.isScrolled)
+        XCTAssertFalse(controller.isSubjectHidden)
+
+        controller.setScrolled(true)
+        controller.resetScrollState()
+        await settle()
+        XCTAssertFalse(controller.isScrolled, "reset after the set wins")
+    }
+
+    func testBothChangesArePublishedTogether() async {
+        let controller = WebViewController()
+        var changes = 0
+        let cancellable = controller.objectWillChange.sink { _ in changes += 1 }
+        controller.setScrolled(true)
+        controller.setSubjectHidden(true)
+        await settle()
+        XCTAssertEqual(changes, 2, "one change per property, from one scheduled update")
+        cancellable.cancel()
     }
 }

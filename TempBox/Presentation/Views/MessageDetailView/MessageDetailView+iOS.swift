@@ -26,9 +26,13 @@ struct MessageDetailIOS: View {
                 .id(message.remoteId)
         }
         .modifier(MessageDetailChrome(message: message))
-        // The subject is in the page; it moves to the title once it scrolls under the bar.
-        .navigationTitle(webViewController.isSubjectHidden ? message.subject : "")
+        // The subject is in the page. The principal item below shows it in the bar once it has
+        // scrolled away; the title itself stays for accessibility and is covered by that item.
+        .navigationTitle(message.subject)
         .navigationBarTitleDisplayMode(.inline)
+        // Transparent at rest, so the email shows behind the bar; a background once it scrolls.
+        .toolbarBackgroundVisibility(webViewController.isScrolled ? .visible : .hidden, for: .navigationBar)
+        .animation(.easeInOut(duration: 0.2), value: webViewController.isScrolled)
         // Emails opened with the previous/next buttons count as read once they stay open. A quick
         // tap to the next email cancels this, so skipped emails stay unread.
         .task(id: message.remoteId) {
@@ -37,6 +41,16 @@ struct MessageDetailIOS: View {
             windowState.markSeenIfStillOpen(remoteId: message.remoteId)
         }
         .toolbar(content: {
+            ToolbarItem(placement: .principal) {
+                let show = webViewController.isSubjectHidden
+                Text(message.subject)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .opacity(show ? 1 : 0)
+                    .offset(y: show ? 0 : 8)
+                    .animation(.easeOut(duration: 0.25), value: show)
+                    .accessibilityHidden(!show)
+            }
             ToolbarItemGroup {
                 if let selectedMessage = windowState.selectedMessage,
                    selectedMessage.id == message.id,

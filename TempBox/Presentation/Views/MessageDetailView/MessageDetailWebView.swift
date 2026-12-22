@@ -66,7 +66,7 @@ struct MessageDetailWebView: View {
         .onAppear { webViewController.hasDocument = true }
         .onDisappear {
             webViewController.hasDocument = false
-            webViewController.setSubjectHidden(false)
+            webViewController.resetScrollState()
             webViewController.closeFind()
         }
         .task(id: pageKey) {
