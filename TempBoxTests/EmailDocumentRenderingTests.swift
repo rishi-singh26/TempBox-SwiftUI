@@ -158,7 +158,7 @@ final class EmailDocumentRenderingTests: XCTestCase {
         XCTAssertFalse(webView.isLoading, "A second crash does not loop")
     }
 
-    func testPDFIsSplitIntoLetterPages() throws {
+    func testPDFIsSplitIntoA4Pages() throws {
         var box = CGRect(x: 0, y: 0, width: 600, height: 2500)
         let data = NSMutableData()
         let context = CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, nil)!
@@ -170,9 +170,9 @@ final class EmailDocumentRenderingTests: XCTestCase {
 
         let paged = try XCTUnwrap(PDFPagination.paginate(data as Data))
         let document = try XCTUnwrap(CGPDFDocument(try XCTUnwrap(CGDataProvider(data: paged as CFData))))
-        XCTAssertEqual(document.numberOfPages, 4)  // 2500 pt at 90% = 2250; 720 pt per page
+        XCTAssertEqual(document.numberOfPages, 3)  // 600 pt wide scales to 523: 2500 pt becomes 2179; 770 pt per page
         let size = try XCTUnwrap(document.page(at: 1)).getBoxRect(.mediaBox).size
-        XCTAssertEqual(size, CGSize(width: 612, height: 792))
+        XCTAssertEqual(size, CGSize(width: 595, height: 842))
     }
 
     func testHeaderIsFlush() async throws {

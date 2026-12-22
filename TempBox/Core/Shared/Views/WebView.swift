@@ -270,7 +270,7 @@ struct WebView: PlatformViewRepresentable {
                 generatePDFiOS(webView: webView) { continuation.resume(returning: $0) }
             }
 #elseif os(macOS)
-            // createPDF makes one tall page: cut it into letter-size pages.
+            // createPDF makes one tall page: cut it into A4 pages.
             let tall = try await webView.pdf(configuration: WKPDFConfiguration())
             guard let paged = PDFPagination.paginate(tall) else {
                 throw PDFError.generationFailed("The page could not be split into pages")
@@ -287,8 +287,7 @@ struct WebView: PlatformViewRepresentable {
             
             renderer.addPrintFormatter(formatter, startingAtPageAt: 0)
             
-            // Set up page size (US Letter: 8.5" x 11")
-            let pageSize = CGSize(width: 612, height: 792) // 72 points per inch
+            let pageSize = PDFPagination.paper
             let pageMargins = UIEdgeInsets(top: 36, left: 36, bottom: 36, right: 36) // 0.5" margins
             
             let paperRect = CGRect(origin: .zero, size: pageSize)
@@ -327,9 +326,10 @@ struct WebView: PlatformViewRepresentable {
     }
 }
 
-/// Cuts one tall PDF page into US Letter pages with 0.5" margins, scaled to fit the width.
+/// Cuts one tall PDF page into A4 pages with 0.5" margins, scaled to fit the width.
 enum PDFPagination {
-    static let paper = CGSize(width: 612, height: 792)
+    /// A4 in points (72 per inch).
+    static let paper = CGSize(width: 595, height: 842)
     static let margin: CGFloat = 36
 
     static func paginate(_ data: Data) -> Data? {
