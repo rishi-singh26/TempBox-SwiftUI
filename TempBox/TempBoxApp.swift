@@ -70,6 +70,7 @@ struct TempBoxApp: App {
 #if os(macOS)
         .commands {
             SidebarCommands()
+            EmailCommands()
             CommandGroup(replacing: .appSettings) {
                 Button(action: {
                     openWindow(id: "settings")
@@ -123,8 +124,43 @@ struct WindowRoot: View {
             .environment(settingsViewModel)
 #endif
             .environmentObject(webViewController)
+#if os(macOS)
+            .focusedSceneObject(webViewController)
+#endif
     }
 }
+
+#if os(macOS)
+/// Find and zoom for the email in the front window.
+struct EmailCommands: Commands {
+    @FocusedObject private var web: WebViewController?
+
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Button("Find in Email…") { web?.showFind() }
+                .keyboardShortcut("f")
+                .disabled(web?.hasDocument != true)
+            Button("Find Next") { web?.find() }
+                .keyboardShortcut("g")
+                .disabled(web?.isFindVisible != true)
+            Button("Find Previous") { web?.find(forward: false) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(web?.isFindVisible != true)
+        }
+        CommandGroup(after: .toolbar) {
+            Button("Zoom In") { web?.zoom(by: 0.1) }
+                .keyboardShortcut("+")
+                .disabled(web?.hasDocument != true)
+            Button("Zoom Out") { web?.zoom(by: -0.1) }
+                .keyboardShortcut("-")
+                .disabled(web?.hasDocument != true)
+            Button("Actual Size") { web?.resetZoom() }
+                .keyboardShortcut("0")
+                .disabled(web?.hasDocument != true)
+        }
+    }
+}
+#endif
 
 struct RootView: View {
     @Environment(\.colorScheme) var colorScheme

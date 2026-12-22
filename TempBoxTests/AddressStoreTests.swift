@@ -52,6 +52,13 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
         XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))
 
+        // "Show Images" is offered only for emails that have remote images, still blocked.
+        XCTAssertFalse(viewModel.canShowImages(for: fromBlocked, global: true, store: sut))
+        viewModel.messageIdsWithRemoteImages = ["m1", "m2"]
+        XCTAssertTrue(viewModel.canShowImages(for: fromBlocked, global: true, store: sut))
+        XCTAssertFalse(viewModel.canShowImages(for: fromAllowed, global: true, store: sut))
+        XCTAssertTrue(viewModel.canShowImages(for: fromAllowed, global: false, store: sut))
+
         viewModel.imagesShownForMessageId = "m2"
         XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
         XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))

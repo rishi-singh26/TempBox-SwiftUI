@@ -184,4 +184,16 @@ final class EmailHTMLTests: XCTestCase {
         XCTAssertTrue(adaptive.contains("color-scheme: light dark"))
         XCTAssertFalse(adaptive.contains("html { background"))
     }
+
+    func testHasRemoteImages() {
+        XCTAssertTrue(EmailHTML.hasRemoteImages(#"<p>Hi</p><img src="https://x.test/a.png">"#))
+        XCTAssertTrue(EmailHTML.hasRemoteImages("<IMG width=1 SRC='HTTPS://x.test/a.png'>"))
+        XCTAssertTrue(EmailHTML.hasRemoteImages(#"<img alt="a" srcset="https://x.test/a.png 2x">"#))
+        XCTAssertTrue(EmailHTML.hasRemoteImages(#"<td background="https://x.test/bg.png">"#))
+        XCTAssertTrue(EmailHTML.hasRemoteImages(#"<div style="background:url('https://x.test/bg.png')">"#))
+        XCTAssertFalse(EmailHTML.hasRemoteImages(#"<img src="data:image/png;base64,AAAA">"#))
+        XCTAssertFalse(EmailHTML.hasRemoteImages(#"<a href="https://x.test/a.png">link</a>"#))
+        XCTAssertFalse(EmailHTML.hasRemoteImages("plain https://x.test/a.png"))
+        XCTAssertFalse(EmailHTML.hasRemoteImages(nil))
+    }
 }

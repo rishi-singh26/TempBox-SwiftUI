@@ -16,6 +16,7 @@ struct ContentView: View {
     @Environment(MessagesViewModel.self) private var messagesViewModel
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @Environment(AppStore.self) private var appStore
+    @EnvironmentObject private var webViewController: WebViewController
 
     var body: some View {
         @Bindable var appStore = appStore
@@ -175,13 +176,17 @@ extension ContentView {
                 .pickerStyle(.inline)
                 Divider()
                 if let message = windowState.selectedMessage,
-                   !messageDetailController.showsRemoteImages(
+                   messageDetailController.canShowImages(
                     for: message, global: appStore.loadRemoteImages, store: addressStore) {
                     Button("Show Images", systemImage: "photo") {
                         messageDetailController.imagesShownForMessageId = message.remoteId
                     }
                     .help("Show images in this email")
                 }
+                Button("Find in Email", systemImage: "magnifyingglass") {
+                    webViewController.showFind()
+                }
+                .help("Find text in this email")
                 Button("Message Information", systemImage: "info") {
                     messageDetailController.showMessageInfoSheet = true
                 }

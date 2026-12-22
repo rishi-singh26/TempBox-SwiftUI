@@ -25,6 +25,16 @@ enum EmailHTML {
         return #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; \#(images); style-src 'unsafe-inline'; font-src data:; form-action 'none'">"#
     }
 
+    private static let remoteImagePattern = try! NSRegularExpression(
+        pattern: #"<img\b[^>]*\bsrc(?:set)?\s*=\s*["']?\s*https:|\bbackground\s*=\s*["']?\s*https:|url\(\s*["']?\s*https:"#,
+        options: [.caseInsensitive])
+
+    /// Whether the email points at images on the web, which stay blocked until the user allows them.
+    static func hasRemoteImages(_ html: String?) -> Bool {
+        guard let html else { return false }
+        return remoteImagePattern.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)) != nil
+    }
+
     // MARK: - Page
 
     /// The whole page: security policy, layout rules, the sender header, then the email itself.

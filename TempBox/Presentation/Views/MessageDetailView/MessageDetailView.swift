@@ -13,6 +13,7 @@ struct MessageDetailView: View {
     @Environment(WindowState.self) private var windowState
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @Environment(AppStore.self) private var appStore
+    @EnvironmentObject private var webViewController: WebViewController
 
     @Environment(\.colorScheme) var colorScheme
 
@@ -39,7 +40,6 @@ struct MessageDetailView: View {
         let accentColor = appStore.accentColor(colorScheme: colorScheme)
         VStack(alignment: .leading, spacing: 0) {
             MessageContentView(message: message)
-                .id(message.remoteId)
                 .id(message.remoteId)
         }
         .background(Color(hex: emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"))
@@ -82,7 +82,7 @@ struct MessageDetailView: View {
                     }
                     .pickerStyle(.inline)
                     Divider()
-                    if !messageDetailController.showsRemoteImages(
+                    if messageDetailController.canShowImages(
                         for: message, global: appStore.loadRemoteImages, store: addressStore) {
                         Button("Show Images", systemImage: "photo") {
                             messageDetailController.imagesShownForMessageId = message.remoteId
@@ -101,6 +101,13 @@ struct MessageDetailView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                 }
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Spacer()
+                Button("Find in Email", systemImage: "magnifyingglass") {
+                    webViewController.showFind()
+                }
+                .help("Find text in this email")
             }
         })
         // Only when the user chose a theme; pinning the system one would ignore later system changes.

@@ -69,6 +69,11 @@ struct WebView: PlatformViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
         // A preview would load the link without asking.
         webView.allowsLinkPreview = false
+#if os(iOS)
+        webView.isFindInteractionEnabled = true
+#elseif os(macOS)
+        webView.allowsMagnification = true
+#endif
         
         // Apply appearance settings
         applyAppearance(to: webView)
@@ -368,10 +373,75 @@ enum PDFPagination {
 final class WebViewController: ObservableObject {
     fileprivate weak var coordinator: WebView.Coordinator?
 
+    /// An email is open in this window.
+    @Published var hasDocument = false
+    // Find bar, used on macOS. iOS uses the system find navigator.
+    @Published var isFindVisible = false
+    @Published var findText = ""
+    @Published var findNotFound = false
+    /// Bumped each time Find is asked for, so the field takes focus even when the bar is already open.
+    @Published var findFocusRequest = 0
+
     @MainActor
     func saveAsPDF() async throws -> Data? {
         try await coordinator?.saveAsPDF()
     }
+
+    // MARK: Find
+
+    @MainActor
+    func showFind() {
+#if os(iOS)
+        coordinator?.webView?.findInteraction?.presentFindNavigator(showingReplace: false)
+#else
+        isFindVisible = true
+        findFocusRequest += 1
+#endif
+    }
+
+    @MainActor
+    func find(forward: Bool = true) {
+        guard let webView = coordinator?.webView, !findText.isEmpty else {
+            findNotFound = false
+            clearFindHighlight()
+            return
+        }
+        let configuration = WKFindConfiguration()
+        configuration.backwards = !forward
+        configuration.wraps = true
+        configuration.caseSensitive = false
+        webView.find(findText, configuration: configuration) { [weak self] result in
+            self?.findNotFound = !result.matchFound
+        }
+    }
+
+    @MainActor
+    func closeFind() {
+        isFindVisible = false
+        findText = ""
+        findNotFound = false
+        clearFindHighlight()
+    }
+
+    @MainActor
+    private func clearFindHighlight() {
+        coordinator?.webView?.evaluateJavaScript("window.getSelection().removeAllRanges()")
+    }
+
+#if os(macOS)
+    // MARK: Zoom
+
+    @MainActor
+    func zoom(by step: CGFloat) {
+        guard let webView = coordinator?.webView else { return }
+        webView.pageZoom = min(3, max(0.5, webView.pageZoom + step))
+    }
+
+    @MainActor
+    func resetZoom() {
+        coordinator?.webView?.pageZoom = 1
+    }
+#endif
 }
 
 #Preview {
