@@ -21,7 +21,9 @@ enum EmailHTML {
     /// Emails are untrusted: no scripts and no remote loads (fonts, frames, stylesheets).
     /// Remote images, which can also track that an email was opened, are blocked unless the user allows them.
     static func contentSecurityPolicy(allowRemoteImages: Bool = false) -> String {
-        let images = allowRemoteImages ? "img-src https: data:" : "img-src data:"
+        // The app's own scheme serves the email's attached pictures.
+        let own = InlineImageSchemeHandler.scheme
+        let images = allowRemoteImages ? "img-src https: data: \(own):" : "img-src data: \(own):"
         return #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; \#(images); style-src 'unsafe-inline'; font-src data:; form-action 'none'">"#
     }
 
@@ -46,7 +48,7 @@ enum EmailHTML {
         let content: String
         let look: Appearance
         if let html, !isBlank(html) {
-            content = html
+            content = rewriteInlineImages(html)
             look = appearance(ofHTML: html)
         } else if let text, !isBlank(text) {
             content = #"<pre class="tb-text">\#(text.htmlEscaped)</pre>"#
@@ -73,6 +75,16 @@ enum EmailHTML {
         \(open)\(content)\(close)
         </body></html>
         """
+    }
+
+    private static let inlineImagePattern = try! NSRegularExpression(
+        pattern: #"(\bsrc\s*=\s*["']?\s*)attachment:"#, options: [.caseInsensitive])
+
+    /// mail.tm turns `cid:` pictures into `attachment:<id>`. Those are loaded through the app's own scheme.
+    static func rewriteInlineImages(_ html: String) -> String {
+        inlineImagePattern.stringByReplacingMatches(
+            in: html, range: NSRange(html.startIndex..., in: html),
+            withTemplate: "$1\(InlineImageSchemeHandler.scheme)://inline/")
     }
 
     private static func isBlank(_ value: String) -> Bool {

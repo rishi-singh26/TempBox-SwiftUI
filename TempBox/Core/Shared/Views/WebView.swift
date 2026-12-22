@@ -40,6 +40,8 @@ struct WebView: PlatformViewRepresentable {
     /// Identifies the email shown. Reloading the same one keeps the scroll position.
     var documentId: String?
     let appearance: ColorScheme
+    /// Pictures that belong to the email, if it has any.
+    var inlineImages: InlineImageSource?
     @ObservedObject var controller: WebViewController
 
     func makeCoordinator() -> Coordinator {
@@ -66,7 +68,12 @@ struct WebView: PlatformViewRepresentable {
 
     func makeView(context: Context) -> PlatformWebView {
         _ = Self.removeStoredWebsiteData
-        let webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
+        let config = Self.makeConfiguration()
+        let imageHandler = InlineImageSchemeHandler()
+        imageHandler.source = inlineImages
+        config.setURLSchemeHandler(imageHandler, forURLScheme: InlineImageSchemeHandler.scheme)
+        context.coordinator.imageHandler = imageHandler
+        let webView = WKWebView(frame: .zero, configuration: config)
         // A preview would load the link without asking.
         webView.allowsLinkPreview = false
 #if os(iOS)
@@ -91,6 +98,7 @@ struct WebView: PlatformViewRepresentable {
     func updateView(_ webView: PlatformWebView, context: Context) {
         // Apply appearance settings on update
         applyAppearance(to: webView)
+        context.coordinator.imageHandler?.source = inlineImages
         // Reloading on every SwiftUI update flickers and resets the scroll position.
         guard context.coordinator.loadedHTML != html else { return }
         context.coordinator.load(html, in: webView, documentId: documentId)
@@ -137,6 +145,8 @@ struct WebView: PlatformViewRepresentable {
     #endif
 
     class Coordinator: NSObject, WKNavigationDelegate {
+        /// The web view keeps its scheme handlers only weakly, so the coordinator holds this one.
+        var imageHandler: InlineImageSchemeHandler?
         weak var webView: WKWebView?
         var loadedHTML: String?
         

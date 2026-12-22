@@ -143,7 +143,7 @@ final class EmailHTMLTests: XCTestCase {
         XCTAssertLessThan(policy.lowerBound, marker.lowerBound)
         XCTAssertTrue(doc.hasPrefix("<!DOCTYPE html PUBLIC"))
         XCTAssertTrue(document(images: true).contains("img-src https: data:"))
-        XCTAssertTrue(document().contains("img-src data:;"))
+        XCTAssertTrue(document().contains("img-src data: tempbox-attachment:;"))
     }
 
     func testDocument_plainTextIsEscapedAndWrapped() throws {

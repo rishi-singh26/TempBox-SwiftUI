@@ -220,6 +220,11 @@ final class AddressStore {
         }
     }
 
+    /// A picture shown inside an email. Nothing is written to disk.
+    func inlineImageData(_ attachment: AttachmentInfo, accountId: String) async -> Data? {
+        try? await environment.client.download(path: attachment.downloadPath, accountId: accountId)
+    }
+
     /// Downloads an attachment into the temporary directory.
     func downloadAttachment(_ attachment: AttachmentInfo, messageId: String, accountId: String) async throws -> AttachmentDownload {
         let data = try await environment.client.download(path: attachment.downloadPath, accountId: accountId)

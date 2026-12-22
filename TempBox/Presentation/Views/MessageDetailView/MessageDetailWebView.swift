@@ -52,7 +52,7 @@ struct MessageDetailWebView: View {
             Group {
                 if let page {
                     WebView(html: page, documentId: message.remoteId, appearance: emailColorScheme,
-                            controller: webViewController)
+                            inlineImages: inlineImages, controller: webViewController)
                 } else {
                     Color.clear
                 }
@@ -74,6 +74,14 @@ struct MessageDetailWebView: View {
                                       senderName: message.senderName, senderAddress: message.senderAddress,
                                       subject: message.subject, dateText: message.createdAtFormatted,
                                       allowRemoteImages: pageKey.allowImages)
+        }
+    }
+
+    private var inlineImages: InlineImageSource {
+        let accountId = message.addressId
+        let store = addressStore
+        return InlineImageSource(attachments: emailBody.attachments.filter { $0.contentType.hasPrefix("image/") }) { attachment in
+            await store.inlineImageData(attachment, accountId: accountId)
         }
     }
 

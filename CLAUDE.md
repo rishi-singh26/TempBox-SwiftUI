@@ -78,6 +78,13 @@ Custom accent colors and app icons are gated behind in-app purchases managed by 
 
 `EmailHTML.contentSecurityPolicy(allowRemoteImages:)` prepends a CSP `<meta>`; JS is off (`allowsContentJavaScript = false`); header values are escaped. "Show Images in Emails" (`AppStore.loadRemoteImages`, off by default, Settings → General) adds `img-src https: data:`. Per address, `Address.blocksRemoteImages` (synced) turns images off while the global setting is on. "Show Images" in the message menu (`MessageDetailViewModel.imagesShownForMessageId`, never saved) overrides both for the open email. `EmailNavigationPolicy` only lets the app's own HTML load and in-page anchors scroll; link taps (http, https, mailto, tel) open outside after confirmation. The data store is non-persistent and link previews are off.
 
+- `EmailHTML.document(...)` is the only page builder: CSP first, then a shadow-DOM `<tempbox-header>` (sticky, flush, immune to email CSS), then the email. Appearance is classified plain/styled/adaptive; theme follows `prefers-color-scheme`, so no reload on theme change.
+- `WebView.documentId` keeps scroll position on reload. A crashed web content process reloads once, then shows the error state.
+- Find: iOS uses the system find interaction (button in the bottom toolbar); macOS uses `EmailFindBar` and `WKWebView.find`. Mac ⌘F/⌘G/⇧⌘G and zoom ⌘+/⌘−/⌘0 go through `EmailCommands` and the focused `WebViewController`.
+- PDF export uses A4 pages (`PDFPagination.paper`, 595×842) on both platforms and waits for the page to load.
+- Inline pictures: mail.tm rewrites `cid:` to `attachment:<id>` (confirmed with a Gmail email). `EmailHTML.rewriteInlineImages` turns that into `tempbox-attachment://inline/<id>`, served by `InlineImageSchemeHandler` from the open email's own `image/*` attachments (no SVG, 15 MB cap). They come from mail.tm, not the sender, so the remote image setting does not apply. Apple Mail can send plain text plus an `image/jpeg` attachment with no HTML part: there is no `<img>`, so nothing to render.
+- SwiftUI's `EmptyView()` ignores modifiers (`fileExporter`, `sheet`): use `Color.clear` to host them.
+
 ### Accent color & app icons (iOS only)
 
 - Custom accent colors and alternate app icons are **iOS-only by decision**. macOS has no alternate-icon API, and an accent-color picker on Mac was dropped.
