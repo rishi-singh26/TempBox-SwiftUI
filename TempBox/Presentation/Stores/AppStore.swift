@@ -12,6 +12,7 @@ import StoreKit
 final class AppStore {
     let WebViewAppearenceKey = "webViewAppearence"
     let LoadRemoteImagesKey = "loadRemoteImages"
+    let ShowImagesBlockedBannerKey = "showImagesBlockedBanner"
     let SeenOnBoardingViewKey = "seenOnBoardingView2.0.7"
     let SeenDisclaimerViewKey = "seenDisclaimerView2.0.7"
     // MARK: - Theme
@@ -37,6 +38,10 @@ final class AppStore {
     var loadRemoteImages: Bool {
         didSet { defaults.set(loadRemoteImages, forKey: LoadRemoteImagesKey) }
     }
+    /// Show the "Images blocked" bar above an email whose images are blocked. On by default.
+    var showImagesBlockedBanner: Bool {
+        didSet { defaults.set(showImagesBlockedBanner, forKey: ShowImagesBlockedBannerKey) }
+    }
     var webViewColorScheme: WebViewColorScheme {
         WebViewColorScheme(rawValue: webViewAppearence) ?? .system
     }
@@ -54,6 +59,7 @@ final class AppStore {
         self.customColorsURL = customColorsURL
         webViewAppearence = defaults.string(forKey: WebViewAppearenceKey) ?? WebViewColorScheme.system.rawValue
         loadRemoteImages = defaults.bool(forKey: LoadRemoteImagesKey)
+        showImagesBlockedBanner = defaults.object(forKey: ShowImagesBlockedBannerKey) as? Bool ?? true
         seenOnBoardingView = defaults.bool(forKey: SeenOnBoardingViewKey)
         seenDisclaimerView = defaults.bool(forKey: SeenDisclaimerViewKey)
         if let saved = Self.loadAccentColorData(from: defaults) {

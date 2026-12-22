@@ -48,6 +48,11 @@ struct GeneralSettingsView: View {
             } footer: {
                 Text("Many emails show pictures that are stored on the sender's servers. When this is on, those pictures are shown, and the sender can tell that you opened the email. When it is off, your email stays more private, but some emails may look incomplete. While it is on, you can turn pictures off for individual addresses. You can also show the pictures of a single email from its menu.")
             }
+            Section {
+                Toggle("Images Blocked Banner", isOn: $appStore.showImagesBlockedBanner)
+            } footer: {
+                Text("Shows a bar above an email when its images are blocked. It only appears when an email's images are blocked. You can still show them from the email's menu.")
+            }
         }
 #if os(macOS)
         .formStyle(.grouped)
