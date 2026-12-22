@@ -16,19 +16,19 @@ struct PagedMessagesList: View {
     let searchText: String
     let selection: Binding<Message?>
 
-    @State private var debouncedSearch = ""
+    @Environment(MessagesViewModel.self) private var controller
     @State private var limit = PagedMessagesList.pageSize
 
     var body: some View {
-        MessagesQueryList(accountIds: accountIds, search: debouncedSearch, limit: limit,
+        MessagesQueryList(accountIds: accountIds, search: controller.debouncedSearchText, limit: limit,
                           selection: selection) { limit += Self.pageSize }
             .task(id: searchText) {
                 if !searchText.isEmpty {
                     try? await Task.sleep(for: .milliseconds(250))     // debounce keystrokes
                     guard !Task.isCancelled else { return }
                 }
-                guard debouncedSearch != searchText else { return }
-                debouncedSearch = searchText
+                guard controller.debouncedSearchText != searchText else { return }
+                controller.debouncedSearchText = searchText
                 limit = Self.pageSize
             }
     }
@@ -49,17 +49,7 @@ private struct MessagesQueryList: View {
         self.selection = selection
         self.onReachEnd = onReachEnd
 
-        let query = SearchKey.fold(search.trimmingCharacters(in: .whitespaces))
-        let noSearch = query.isEmpty
-        let predicate: Predicate<Message>
-        if accountIds.count == 1, let id = accountIds.first {
-            // Single equality uses the (addressId, receivedAt) index directly.
-            predicate = #Predicate { $0.addressId == id && (noSearch || $0.searchKey.contains(query)) }
-        } else {
-            predicate = #Predicate { accountIds.contains($0.addressId) && (noSearch || $0.searchKey.contains(query)) }
-        }
-        var descriptor = FetchDescriptor(predicate: predicate,
-                                         sortBy: [SortDescriptor(\Message.receivedAt, order: .reverse)])
+        var descriptor = MessageListQuery.descriptor(accountIds: accountIds, search: search)
         descriptor.fetchLimit = limit
         _messages = Query(descriptor, animation: .default)
     }
