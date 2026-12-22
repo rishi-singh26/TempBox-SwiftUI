@@ -95,6 +95,21 @@ struct TempBoxApp: App {
         .windowResizability(.contentSize)
         .windowStyle(.titleBar)
         .modelContainer(sharedModelContainer)
+
+        // One email per window. Opening the same email again brings its window forward.
+        WindowGroup("Message", id: MessageWindowValue.windowId, for: MessageWindowValue.self) { $value in
+            if let value {
+                MessageWindowRoot(value: value, store: addressStore)
+                    .environment(addressStore)
+                    .environment(appStore)
+                    .environment(\.isNetworkConnected, networkMonitor.isConnected)
+                    .environment(\.connectionType, networkMonitor.connectionType)
+                    .environmentObject(iapManager)
+                    .environmentObject(remoteDataManager)
+            }
+        }
+        .defaultSize(width: 760, height: 700)
+        .modelContainer(sharedModelContainer)
 #endif
     }
 }
