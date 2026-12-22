@@ -103,7 +103,7 @@ struct ShareMessageView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
+                    Button("Done", systemImage: "checkmark") {
                         messageDetailController.resetMessageData()
                         dismiss()
                     }
