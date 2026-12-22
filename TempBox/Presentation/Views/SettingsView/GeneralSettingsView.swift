@@ -17,6 +17,15 @@ struct GeneralSettingsView: View {
     /// The user's choice while the global setting is on. Nil until they make one.
     @State private var isExpanded: Bool?
 
+    @State private var isCheckingForUpdate = false
+    @State private var availableUpdate: VersionCheckService.ReturnResult?
+    @State private var updateAlert: UpdateAlert?
+
+    private enum UpdateAlert: String, Identifiable {
+        case upToDate, failed
+        var id: String { rawValue }
+    }
+
     /// Always collapsed while the global setting is off.
     private var expansion: Binding<Bool> {
         Binding {
@@ -53,16 +62,58 @@ struct GeneralSettingsView: View {
             } footer: {
                 Text("Shows a bar above an email when its images are blocked. It only appears when an email's images are blocked. You can still show them from the email's menu.")
             }
+            Section {
+                Toggle("Check automatically", isOn: $appStore.checkForUpdatesAutomatically)
+                HStack {
+                    Button("Check for updates", action: checkForUpdates)
+                        .disabled(isCheckingForUpdate)
+                    if isCheckingForUpdate {
+                        Spacer()
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Asks the App Store whether a newer version of TempBox is available.")
+            }
         }
 #if os(macOS)
         .formStyle(.grouped)
 #endif
+        .sheet(item: $availableUpdate) { info in
+            AppUpdateView(appInfo: info, forcedUpdate: false)
+        }
+        .alert(item: $updateAlert) { alert in
+            switch alert {
+            case .upToDate:
+                Alert(title: Text("You're Up to Date"),
+                      message: Text("TempBox is the latest version available."))
+            case .failed:
+                Alert(title: Text("Couldn't Check for Updates"),
+                      message: Text("Check your connection and try again."))
+            }
+        }
         // Turning the setting on always opens the list.
         .onChange(of: appStore.loadRemoteImages) { isExpanded = nil }
         .navigationTitle("General")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+    }
+
+    private func checkForUpdates() {
+        isCheckingForUpdate = true
+        Task {
+            let outcome = await VersionCheckService.shared.check(.manual)
+            isCheckingForUpdate = false
+            switch outcome {
+            case .updateAvailable(let info): availableUpdate = info
+            case .upToDate: updateAlert = .upToDate
+            case .failed: updateAlert = .failed
+            case .skipped: break
+            }
+        }
     }
 
     /// macOS draws no separators inside a disclosure group; iOS already does.

@@ -37,6 +37,15 @@ final class AppStoreTests: XCTestCase {
     @MainActor private var onboardingKey: String { makeSUT().SeenOnBoardingViewKey }
     @MainActor private var disclaimerKey: String { makeSUT().SeenDisclaimerViewKey }
 
+    @MainActor
+    func testCheckForUpdatesAutomaticallyDefaultsOnAndPersists() {
+        let sut = makeSUT()
+        XCTAssertTrue(sut.checkForUpdatesAutomatically)
+        sut.checkForUpdatesAutomatically = false
+        XCTAssertFalse(defaults.bool(forKey: "checkForUpdatesAutomatically"))
+        XCTAssertFalse(makeSUT().checkForUpdatesAutomatically)
+    }
+
     // MARK: - Init defaults
 
     @MainActor
