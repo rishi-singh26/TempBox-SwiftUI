@@ -124,7 +124,7 @@ extension ContentView {
         } detail: {
             MessageDetailView()
                 .navigationSplitViewColumnWidth(min: 440, ideal: 740)
-                .toolbar(content: MacOSMessageDetailToolbar)
+                .toolbar { MessageDetailToolbar() }
         }
     }
 #endif
@@ -134,7 +134,77 @@ extension ContentView {
 #if os(macOS)
 extension ContentView {
     @ToolbarContentBuilder
-    private func MacOSMessageDetailToolbar() -> some ToolbarContent {
+    private func MacOSMessagesToolbar() -> some ToolbarContent {
+        ToolbarItemGroup(placement: .automatic) {
+            Button {
+                addressesViewModel.selectedAddForInfoSheet = windowState.selectedAddress!
+                addressesViewModel.isAddressInfoSheetOpen = true
+            } label: {
+                Label("Address Info", systemImage: "info")
+            }
+            .help("Address Information")
+            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
+
+            Button {
+                Task {
+                    if windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox {
+                        await addressStore.fetchAddresses()
+                    } else {
+                        await addressStore.fetchMessages(for: windowState.selectedAddress!)
+                    }
+                }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .help("Refresh messages")
+            .disabled(windowState.selectedAddress == nil)
+
+            Menu {
+                Button {
+                    Task {
+                        await addressStore.toggleArchiveStatus(windowState.selectedAddress!)
+                    }
+                } label: {
+                    Label("Archive Address", systemImage: "archivebox")
+                }
+                .help("Archive address")
+                Button(role: .destructive) {
+                    addressesViewModel.showDeleteAddressAlert = true
+                    addressesViewModel.selectedAddForDeletion = windowState.selectedAddress!
+                } label: {
+                    Label("Delete Address", systemImage: "trash")
+                }
+                .help("Delete address")
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func MacOSAddressesToolbar() -> some ToolbarContent {
+        ToolbarItem {
+            Button {
+                openWindow(id: "settings")
+            } label: {
+                Label("Settings", systemImage: "gear")
+            }
+            .help("Open settings")
+        }
+    }
+}
+
+/// Toolbar of the email detail: used by the main window and by the single-message window.
+struct MessageDetailToolbar: ToolbarContent {
+    @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
+    @Environment(MessagesViewModel.self) private var messagesViewModel
+    @Environment(MessageDetailViewModel.self) private var messageDetailController
+    @Environment(AppStore.self) private var appStore
+    @EnvironmentObject private var webViewController: WebViewController
+
+    var body: some ToolbarContent {
         @Bindable var appStore = appStore
         @Bindable var messageDetailController = messageDetailController
 
@@ -207,67 +277,6 @@ extension ContentView {
                 }
                 .help("Show attachments")
             }
-        }
-    }
-
-    @ToolbarContentBuilder
-    private func MacOSMessagesToolbar() -> some ToolbarContent {
-        ToolbarItemGroup(placement: .automatic) {
-            Button {
-                addressesViewModel.selectedAddForInfoSheet = windowState.selectedAddress!
-                addressesViewModel.isAddressInfoSheetOpen = true
-            } label: {
-                Label("Address Info", systemImage: "info")
-            }
-            .help("Address Information")
-            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
-
-            Button {
-                Task {
-                    if windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox {
-                        await addressStore.fetchAddresses()
-                    } else {
-                        await addressStore.fetchMessages(for: windowState.selectedAddress!)
-                    }
-                }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
-            .help("Refresh messages")
-            .disabled(windowState.selectedAddress == nil)
-
-            Menu {
-                Button {
-                    Task {
-                        await addressStore.toggleArchiveStatus(windowState.selectedAddress!)
-                    }
-                } label: {
-                    Label("Archive Address", systemImage: "archivebox")
-                }
-                .help("Archive address")
-                Button(role: .destructive) {
-                    addressesViewModel.showDeleteAddressAlert = true
-                    addressesViewModel.selectedAddForDeletion = windowState.selectedAddress!
-                } label: {
-                    Label("Delete Address", systemImage: "trash")
-                }
-                .help("Delete address")
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .disabled(windowState.selectedAddress == nil || windowState.selectedAddress?.id == KUnifiedInboxId || windowState.showUnifiedInbox)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private func MacOSAddressesToolbar() -> some ToolbarContent {
-        ToolbarItem {
-            Button {
-                openWindow(id: "settings")
-            } label: {
-                Label("Settings", systemImage: "gear")
-            }
-            .help("Open settings")
         }
     }
 }

@@ -14,6 +14,9 @@ struct MessageItemView: View {
     @Environment(WindowState.self) private var windowState
     @Environment(MessagesViewModel.self) var controller
     @Environment(AppStore.self) private var appStore
+#if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+#endif
 
     let message: Message
 
@@ -32,6 +35,12 @@ struct MessageItemView: View {
             }
 #elseif os(macOS)
             MessageTileBuilder()
+                .contentShape(Rectangle())
+                // Count 2 only: a single-click gesture would stop the list from selecting the row.
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    openWindow(id: MessageWindowValue.windowId,
+                               value: MessageWindowValue(remoteId: message.remoteId, addressId: message.addressId))
+                })
 #endif
         }
         .swipeActions(edge: .leading) {
