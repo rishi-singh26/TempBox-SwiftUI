@@ -18,6 +18,13 @@ enum EmailHTML {
         case adaptive
     }
 
+    /// Where the page is shown. Desktop keeps a sticky header card; mobile scrolls a flat header
+    /// with the email, like Apple Mail.
+    enum Layout: Equatable {
+        case desktop
+        case mobile
+    }
+
     /// Emails are untrusted: no scripts and no remote loads (fonts, frames, stylesheets).
     /// Remote images, which can also track that an email was opened, are blocked unless the user allows them.
     static func contentSecurityPolicy(allowRemoteImages: Bool = false) -> String {
@@ -44,7 +51,8 @@ enum EmailHTML {
     /// The email is placed inside our `<body>`. The parser merges the attributes of its own
     /// `<html>` and `<body>` into ours and applies its styles, so no markup has to be rewritten.
     static func document(html: String?, text: String?, senderName: String, senderAddress: String,
-                         subject: String, dateText: String, allowRemoteImages: Bool) -> String {
+                         subject: String, dateText: String, allowRemoteImages: Bool,
+                         layout: Layout = .desktop) -> String {
         let content: String
         let look: Appearance
         if let html, !isBlank(html) {
@@ -58,7 +66,7 @@ enum EmailHTML {
             look = .plain
         }
         let headerHTML = header(senderName: senderName, senderAddress: senderAddress,
-                                subject: subject, dateText: dateText)
+                                subject: subject, dateText: dateText, layout: layout, appearance: look)
         // Plain content gets margins of its own; styled content keeps the browser's default.
         let (open, close) = look == .plain ? (#"<div class="tb-content">"#, "</div>") : ("", "")
 
@@ -148,7 +156,8 @@ enum EmailHTML {
     ///
     /// It lives in a shadow root: the email's own CSS cannot hide, move or restyle it.
     static func header(senderName: String, senderAddress: String, subject: String,
-                       dateText: String) -> String {
+                       dateText: String, layout: Layout = .desktop,
+                       appearance: Appearance = .plain) -> String {
         let name = senderName.isEmpty ? senderAddress : senderName
         let address = senderName.isEmpty ? "" : senderAddress
         let addressHTML = address.isEmpty ? "" : """
@@ -156,7 +165,7 @@ enum EmailHTML {
         """
 
         return """
-        <tempbox-header><template shadowrootmode="open"><style>\(headerCSS)</style>
+        <tempbox-header><template shadowrootmode="open"><style>\(headerCSS(layout: layout, appearance: appearance))</style>
         <div class="card">
             <div class="top">
                 <div class="avatar">\(name.getInitials().htmlEscaped)</div>
@@ -172,7 +181,14 @@ enum EmailHTML {
         """
     }
 
-    private static let headerCSS = """
+    private static func headerCSS(layout: Layout, appearance: Appearance) -> String {
+        switch layout {
+        case .desktop: return desktopHeaderCSS
+        case .mobile: return mobileHeaderCSS(appearance: appearance)
+        }
+    }
+
+    private static let desktopHeaderCSS = """
     :host { all: initial !important; display: block !important;
             position: sticky !important; top: 0 !important; z-index: 2147483647 !important; }
     * { box-sizing: border-box; }
@@ -195,4 +211,32 @@ enum EmailHTML {
       .card { background: #f5f5f7; color: #000000; }
     }
     """
+
+    /// Flat and not sticky. It has its own background because the page can be forced light:
+    /// styled emails stay light in dark mode, the others follow the theme.
+    private static func mobileHeaderCSS(appearance: Appearance) -> String {
+        let dark = appearance == .styled ? "" : """
+        @media (prefers-color-scheme: dark) {
+          .card { background: #1a1a1a; color: #ffffff; }
+        }
+        """
+        return """
+        :host { all: initial !important; display: block !important; position: static !important; }
+        * { box-sizing: border-box; }
+        .card { padding: 12px 16px 8px; background: #ffffff; color: #000000;
+                font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+        .top { display: flex; align-items: center; gap: 10px; padding-bottom: 12px;
+               border-bottom: 1px solid rgba(128,128,128,0.3); }
+        .avatar { width: 44px; height: 44px; flex: none; border-radius: 10px; background: #007AFF; color: #ffffff;
+                  display: flex; align-items: center; justify-content: center; font-weight: bold; }
+        .who { display: flex; flex-direction: column; min-width: 0; }
+        .name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+        .addr { font-size: 14px; overflow-wrap: anywhere; }
+        .addr a { color: #e82845; text-decoration: none; }
+        .date { margin-left: auto; align-self: flex-start; font-size: 13px; color: gray; white-space: nowrap; }
+        .subject { margin-top: 16px; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+        \(dark)
+        @media print { .card { background: #ffffff; color: #000000; } }
+        """
+    }
 }
