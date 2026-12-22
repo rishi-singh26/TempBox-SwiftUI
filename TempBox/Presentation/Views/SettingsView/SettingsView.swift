@@ -69,6 +69,10 @@ struct SettingsView: View {
                 AboutView()
             case .folders:
                 ManageFoldersView()
+#if DEBUG
+            case .developer:
+                DeveloperSettingsView()
+#endif
             }
         }
         .frame(minWidth: 700, minHeight: 400)
@@ -112,6 +116,11 @@ struct SettingsView: View {
             NavigationLink(value: SettingPage.aboutPage) {
                 Label("About TempBox", systemImage: "info.circle")
             }
+#if DEBUG
+            NavigationLink(value: SettingPage.developer) {
+                Label("Developer", systemImage: "hammer")
+            }
+#endif
         }
         .listStyle(.sidebar)
         .navigationTitle("Settings")
@@ -211,6 +220,15 @@ struct SettingsView: View {
                     Label("About TempBox", systemImage: "info.circle")
                 }
             }
+#if DEBUG
+            Section {
+                NavigationLink {
+                    DeveloperSettingsView()
+                } label: {
+                    Label("Developer", systemImage: "hammer")
+                }
+            }
+#endif
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Settings")

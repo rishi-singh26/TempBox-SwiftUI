@@ -272,3 +272,50 @@ enum WebViewColorScheme: String, CaseIterable {
         rawValue.capitalized
     }
 }
+
+// MARK: - Developer tools (debug builds only)
+
+#if DEBUG
+extension AppStore {
+    /// A set of saved flags that can be reset together. Tip jar flags belong to `IAPManager`.
+    enum DefaultsGroup: String, CaseIterable, Identifiable {
+        case appearance = "Appearance"
+        case emails = "Emails"
+        case updates = "Updates"
+        case onboarding = "Onboarding"
+
+        var id: String { rawValue }
+    }
+
+    /// Puts the group back to its first-launch state, in memory and on disk.
+    /// Custom colors (a file) and the tip jar flags are not touched.
+    func resetDefaults(_ group: DefaultsGroup) {
+        let keys: [String]
+        switch group {
+        case .appearance:
+            webViewAppearence = WebViewColorScheme.system.rawValue
+            selectedAccentColorData = AppStore.defaultAccentColors.first!
+            keys = [WebViewAppearenceKey, AppStore.accentColorDataKey]
+        case .emails:
+            loadRemoteImages = false
+            showImagesBlockedBanner = true
+            keys = [LoadRemoteImagesKey, ShowImagesBlockedBannerKey]
+        case .updates:
+            checkForUpdatesAutomatically = true
+            keys = [CheckForUpdatesAutomaticallyKey, VersionCheckService.Keys.lastCheck,
+                    VersionCheckService.Keys.snoozedVersion, VersionCheckService.Keys.snoozedAt]
+        case .onboarding:
+            seenOnBoardingView = false
+            seenDisclaimerView = false
+            keys = [SeenOnBoardingViewKey, SeenDisclaimerViewKey]
+        }
+        // The property observers above write the defaults back, so remove the keys last.
+        keys.forEach { defaults.removeObject(forKey: $0) }
+    }
+
+    /// Every group above. Does not include the tip jar flags.
+    func resetAllDefaults() {
+        DefaultsGroup.allCases.forEach(resetDefaults)
+    }
+}
+#endif

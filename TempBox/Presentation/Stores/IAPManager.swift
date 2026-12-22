@@ -160,6 +160,16 @@ class IAPManager: ObservableObject {
         }
     }
     
+#if DEBUG
+    /// Clears the saved tip flags. They come back at the next purchase refresh if the Apple ID owns the tips.
+    func resetTipFlags() {
+        for id in productIDs { updateTipStatus(for: id, status: false) }
+        for key in ["hasTippedSmall", "hasTippedMedium", "hasTippedLarge"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+#endif
+
     func updateUnlockedFeatures(for productIds: [String]) {
         productIds.forEach { updateTipStatus(for: $0, status: true) }
     }
