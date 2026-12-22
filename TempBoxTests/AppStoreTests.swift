@@ -107,8 +107,14 @@ final class AppStoreTests: XCTestCase {
     @MainActor
     func testShowImagesBlockedBanner_doesNotAffectLoadRemoteImages() {
         let sut = makeSUT()
+        sut.loadRemoteImages = true
         sut.showImagesBlockedBanner = false
+        let reloaded = makeSUT()
+        XCTAssertTrue(reloaded.loadRemoteImages)
+        XCTAssertFalse(reloaded.showImagesBlockedBanner)
+        sut.loadRemoteImages = false
         XCTAssertFalse(makeSUT().loadRemoteImages)
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
     }
 
     @MainActor
