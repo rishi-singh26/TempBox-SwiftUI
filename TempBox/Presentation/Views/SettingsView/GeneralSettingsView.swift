@@ -65,12 +65,13 @@ struct GeneralSettingsView: View {
             Section {
                 Toggle("Check automatically", isOn: $appStore.checkForUpdatesAutomatically)
                 HStack {
-                    Button("Check for updates", action: checkForUpdates)
-                        .disabled(isCheckingForUpdate)
+                    Text("Check for updates now")
+                    Spacer()
                     if isCheckingForUpdate {
-                        Spacer()
                         ProgressView().controlSize(.small)
                     }
+                    Button("Check", action: checkForUpdates)
+                        .disabled(isCheckingForUpdate)
                 }
             } header: {
                 Text("Updates")
