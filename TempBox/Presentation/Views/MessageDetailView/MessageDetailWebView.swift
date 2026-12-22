@@ -11,6 +11,8 @@ struct MessageDetailWebView: View {
     @Environment(\.colorScheme) private var appearance
     @EnvironmentObject private var webViewController: WebViewController
     @Environment(AppStore.self) private var appStore
+    @Environment(AddressStore.self) private var addressStore
+    @Environment(MessageDetailViewModel.self) private var messageDetailController
     
     var message: Message
     var html: String
@@ -21,7 +23,9 @@ struct MessageDetailWebView: View {
     
 
     private var processedHTML: String {
-        EmailHTML.contentSecurityPolicy(allowRemoteImages: appStore.loadRemoteImages) + buildHTML()
+        let allowImages = messageDetailController.showsRemoteImages(
+            for: message, global: appStore.loadRemoteImages, store: addressStore)
+        return EmailHTML.contentSecurityPolicy(allowRemoteImages: allowImages) + buildHTML()
     }
 
     private func buildHTML() -> String {

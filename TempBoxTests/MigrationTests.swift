@@ -47,6 +47,41 @@ final class MigrationTests: XCTestCase {
         try context.save()
     }
 
+    /// Writes both stores the way the V5 app did.
+    private func seedV5Store() throws {
+        let schema = Schema(versionedSchema: TempBoxSchemaV5.self)
+        let library = ModelConfiguration(
+            "Library", schema: Schema([TempBoxSchemaV5.Folder.self, TempBoxSchemaV5.Address.self]),
+            url: directory.appending(path: "default.store"), cloudKitDatabase: .none)
+        let mailbox = ModelConfiguration(
+            "Mailbox", schema: Schema([Message.self, MessageBody.self, MailboxState.self]),
+            url: directory.appending(path: "mailbox.store"), cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [library, mailbox])
+        let context = ModelContext(container)
+        let folder = TempBoxSchemaV5.Folder(id: "f1", name: "Work")
+        context.insert(folder)
+        let address = TempBoxSchemaV5.Address(id: "a1", name: "N", address: "a1@test.io", quota: 1, used: 0,
+                                              createdAt: .now, updatedAt: .now, token: "t", password: "p")
+        context.insert(address)
+        address.folder = folder
+        context.insert(Message(remoteId: "m1", addressId: "a1"))
+        try context.save()
+    }
+
+    func testMigratingFromV5_keepsDataAndShowsImagesByDefault() throws {
+        try seedV5Store()
+
+        let container = try PersistenceController.makeContainer(directory: directory, cloudKit: .none)
+
+        let context = ModelContext(container)
+        let address = try XCTUnwrap(context.fetch(FetchDescriptor<Address>()).first)
+        XCTAssertEqual(address.folder?.name, "Work")
+        XCTAssertEqual(address.password, "p")
+        XCTAssertFalse(address.blocksRemoteImages)
+        // The mailbox store must not have been deleted by the recovery path.
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Message>()).map(\.remoteId), ["m1"])
+    }
+
     func testMigratingFromV41_keepsAddressesFoldersAndMessages() async throws {
         try seedOldStore()
 

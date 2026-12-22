@@ -16,7 +16,7 @@ struct MessagesView: View {
         if let safeAddress = addressStore.selectedAddress {
             MessagesViewBuilder(address: safeAddress)
         } else {
-            Text("Please select an address")
+            NoAddressSelectedView()
         }
     }
 
@@ -67,5 +67,17 @@ struct MessagesView: View {
                 }
             }
         )
+    }
+}
+
+/// Placeholder for the message list and detail while no address is selected.
+struct NoAddressSelectedView: View {
+    var body: some View {
+        ContentUnavailableView(
+            "No Address Selected",
+            systemImage: "tray",
+            description: Text("Select an address to see its messages.")
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

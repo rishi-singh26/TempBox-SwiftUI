@@ -46,19 +46,19 @@ struct ArchiveView: View {
                     }
                 }
             } else {
-                List {
-                    Text("No archived addresses")
-                }
+                EmptyArchiveView()
             }
         }
         .environment(\.editMode, .constant(.active))
         .toolbar(content: {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button(settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count ? "Unselect All" : "Select All") {
-                    settingsViewModel.selectedArchivedAddresses =
-                    settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count
-                    ? []
-                    : Set(archivedAddresses)
+                if !archivedAddresses.isEmpty {
+                    Button(settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count ? "Unselect All" : "Select All") {
+                        settingsViewModel.selectedArchivedAddresses =
+                        settingsViewModel.selectedArchivedAddresses.count == archivedAddresses.count
+                        ? []
+                        : Set(archivedAddresses)
+                    }
                 }
                 Spacer()
                 Button("Restore") {
@@ -66,11 +66,11 @@ struct ArchiveView: View {
                         await restoreAddresses()
                     }
                 }
-                .disabled(settingsViewModel.selectedArchivedAddresses.isEmpty)
+                .disabled(archivedAddresses.isEmpty || settingsViewModel.selectedArchivedAddresses.isEmpty)
                 Button("Delete", role: .destructive) {
                     settingsViewModel.showArchAddrDeleteConf = true
                 }
-                .disabled(settingsViewModel.selectedArchivedAddresses.isEmpty)
+                .disabled(archivedAddresses.isEmpty || settingsViewModel.selectedArchivedAddresses.isEmpty)
             }
         })
         .navigationTitle("Archived Addresses")
@@ -84,7 +84,11 @@ struct ArchiveView: View {
         VStack(alignment: .leading) {
             MacCustomSection {
                 VStack {
-                    AddressView()
+                    if archivedAddresses.isEmpty {
+                        EmptyArchiveView()
+                    } else {
+                        AddressView()
+                    }
                     SelectionButtons()
                 }
             }
@@ -127,11 +131,13 @@ struct ArchiveView: View {
     private func SelectionButtons() -> some View {
         HStack {
             Spacer()
-            Button("Unselect All", role: .cancel) {
-                settingsViewModel.selectedArchivedAddresses = []
-            }
-            Button("Select All") {
-                settingsViewModel.selectedArchivedAddresses = Set(archivedAddresses)
+            if !archivedAddresses.isEmpty {
+                Button("Unselect All", role: .cancel) {
+                    settingsViewModel.selectedArchivedAddresses = []
+                }
+                Button("Select All") {
+                    settingsViewModel.selectedArchivedAddresses = Set(archivedAddresses)
+                }
             }
             Button("Restore") {
                 Task {
@@ -139,15 +145,24 @@ struct ArchiveView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(settingsViewModel.selectedArchivedAddresses.isEmpty)
+            .disabled(archivedAddresses.isEmpty || settingsViewModel.selectedArchivedAddresses.isEmpty)
             Button("Delete", role: .destructive) {
                 settingsViewModel.showArchAddrDeleteConf = true
             }
             .buttonStyle(.borderedProminent)
-            .disabled(settingsViewModel.selectedArchivedAddresses.isEmpty)
+            .disabled(archivedAddresses.isEmpty || settingsViewModel.selectedArchivedAddresses.isEmpty)
         }
     }
 #endif
+    
+    private func EmptyArchiveView() -> some View {
+        ContentUnavailableView(
+            "No Archived Addresses",
+            systemImage: "archivebox",
+            description: Text("Addresses you archive appear here, where you can restore or delete them.")
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
     
     private func restoreAddresses() async {
         var errorMap: [String: String] = [:]

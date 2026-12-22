@@ -4,27 +4,83 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct GeneralSettingsView: View {
     @Environment(AppStore.self) private var appStore
+    @Environment(AddressStore.self) private var addressStore
+
+    @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted },
+           sort: \Address.createdAt, order: .reverse)
+    private var addresses: [Address]
+
+    /// The user's choice while the global setting is on. Nil until they make one.
+    @State private var isExpanded: Bool?
+
+    /// Always collapsed while the global setting is off.
+    private var expansion: Binding<Bool> {
+        Binding {
+            appStore.loadRemoteImages && (isExpanded ?? true)
+        } set: { newValue in
+            if appStore.loadRemoteImages { isExpanded = newValue }
+        }
+    }
 
     var body: some View {
         @Bindable var appStore = appStore
         Form {
             Section {
-                Toggle("Show Images in Emails", isOn: $appStore.loadRemoteImages)
+                DisclosureGroup(isExpanded: expansion) {
+                    if addresses.isEmpty {
+                        rowDivider(isFirst: true)
+                        Text("No addresses")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(addresses) { address in
+                        rowDivider(isFirst: address.id == addresses.first?.id)
+                        addressToggle(address)
+                    }
+                } label: {
+                    Toggle("Show Images in Emails", isOn: $appStore.loadRemoteImages)
+                }
             } header: {
                 Text("Emails")
             } footer: {
-                Text("Many emails show pictures that are stored on the sender's servers. When this is on, those pictures are shown, and the sender can tell that you opened the email. When it is off, your email stays more private, but some emails may look incomplete.")
+                Text("Many emails show pictures that are stored on the sender's servers. When this is on, those pictures are shown, and the sender can tell that you opened the email. When it is off, your email stays more private, but some emails may look incomplete. While it is on, you can turn pictures off for individual addresses. You can also show the pictures of a single email from its menu.")
             }
         }
 #if os(macOS)
         .formStyle(.grouped)
 #endif
+        // Turning the setting on always opens the list.
+        .onChange(of: appStore.loadRemoteImages) { isExpanded = nil }
         .navigationTitle("General")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+    }
+
+    /// macOS draws no separators inside a disclosure group; iOS already does.
+    @ViewBuilder
+    private func rowDivider(isFirst: Bool) -> some View {
+#if os(macOS)
+        // The first one also spaces the list from the global switch.
+        Divider()
+            .padding(.top, isFirst ? 8 : 0)
+#endif
+    }
+
+    private func addressToggle(_ address: Address) -> some View {
+        Toggle(isOn: Binding {
+            !address.blocksRemoteImages
+        } set: { isOn in
+            address.blocksRemoteImages = !isOn
+            addressStore.updateAddress(address)
+        }) {
+            Text(address.ifNameElseAddress)
+            if !address.ifNameThenAddress.isEmpty {
+                Text(address.ifNameThenAddress)
+            }
+        }
     }
 }

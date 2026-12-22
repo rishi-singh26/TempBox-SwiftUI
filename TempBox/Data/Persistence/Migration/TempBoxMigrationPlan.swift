@@ -2,7 +2,7 @@
 //  TempBoxMigrationPlan.swift
 //  TempBox — Core v5
 //
-//  Extends the existing AddressMigrationPlan (V1 → V2 → V3 → V4 → V4.1) with V4.1 → V5.
+//  Extends the existing AddressMigrationPlan (V1 → V2 → V3 → V4 → V4.1) with V4.1 → V5 → V6.
 //
 //  V4.1 → V5 moves Message out of the CloudKit-synced store into the local mailbox store
 //  and splits it into Message (row) + MessageBody (detail). A migration stage can only
@@ -21,7 +21,8 @@ import SwiftData
 enum TempBoxMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
         [AddressSchemaV1.self, AddressSchemaV2.self, AddressSchemaV3.self,
-         AddressSchemaV4.self, AddressSchemaV41.self, TempBoxSchemaV5.self]
+         AddressSchemaV4.self, AddressSchemaV41.self,
+         TempBoxSchemaV5.self, TempBoxSchemaV6.self]
     }
 
     static var stages: [MigrationStage] {
@@ -29,8 +30,15 @@ enum TempBoxMigrationPlan: SchemaMigrationPlan {
          AddressMigrationPlan.migrateV2toV3,
          AddressMigrationPlan.migrateV3toV4,
          AddressMigrationPlan.migrateV4toV41,
-         migrateV41toV5]
+         migrateV41toV5,
+         migrateV5toV6]
     }
+
+    /// Adds `Address.blocksRemoteImages`.
+    static let migrateV5toV6 = MigrationStage.lightweight(
+        fromVersion: TempBoxSchemaV5.self,
+        toVersion: TempBoxSchemaV6.self
+    )
 
     static let migrateV41toV5 = MigrationStage.custom(
         fromVersion: AddressSchemaV41.self,

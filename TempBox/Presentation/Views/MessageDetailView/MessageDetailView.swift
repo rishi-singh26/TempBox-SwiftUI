@@ -20,9 +20,13 @@ struct MessageDetailView: View {
             MessageViewBuilder(message: safeMessage)
         } else {
             if addressStore.selectedAddress == nil {
-                Text("Please select a address")
+                NoAddressSelectedView()
             } else {
-                Text("Please select a message")
+                ContentUnavailableView(
+                    "No Message Selected",
+                    systemImage: "envelope.open",
+                    description: Text("Select a message to read it.")
+                )
             }
         }
     }
@@ -37,6 +41,9 @@ struct MessageDetailView: View {
                 .id(message.remoteId)
         }
         .background(Color(hex: emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"))
+        // "Show Images" lasts only while this email stays open.
+        .onChange(of: message.remoteId) { messageDetailController.imagesShownForMessageId = nil }
+        .onDisappear { messageDetailController.imagesShownForMessageId = nil }
         .sheet(isPresented: $messageDetailController.showMessageInfoSheet, content: {
             MessageInfoView(message: message)
                 .sheetAppearanceSetup(tint: accentColor)
@@ -73,6 +80,13 @@ struct MessageDetailView: View {
                     }
                     .pickerStyle(.inline)
                     Divider()
+                    if !messageDetailController.showsRemoteImages(
+                        for: message, global: appStore.loadRemoteImages, store: addressStore) {
+                        Button("Show Images", systemImage: "photo") {
+                            messageDetailController.imagesShownForMessageId = message.remoteId
+                        }
+                        .help("Show images in this email")
+                    }
                     Button("Message Information", systemImage: "info.circle") {
                         messageDetailController.showMessageInfoSheet = true
                     }

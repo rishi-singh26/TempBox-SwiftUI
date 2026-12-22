@@ -15,6 +15,18 @@ struct ImportAddressesView: View {
     @Query(filter: #Predicate<Address> { !$0.isDeleted }, sort: [SortDescriptor(\Address.createdAt, order: .reverse)])
     private var addresses: [Address]
     
+    /// False before a file is chosen, and when nothing in it is left to import.
+    private var hasImportableAddresses: Bool {
+        switch settingsViewModel.importDataVersion {
+        case ExportVersionOne.staticVersion:
+            !settingsViewModel.getV1Addresses(addresses: addresses).isEmpty
+        case ExportVersionTwo.staticVersion:
+            !settingsViewModel.getV2Addresses(addresses: addresses).isEmpty
+        default:
+            false
+        }
+    }
+    
     var body: some View {
         @Bindable var settingsViewModel = settingsViewModel
 #if os(iOS)
@@ -106,11 +118,13 @@ struct ImportAddressesView: View {
         }
         .toolbar(content: {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button("Unselect All") {
-                    settingsViewModel.unSelectAllAddresses()
-                }
-                Button("Select All") {
-                    settingsViewModel.selectAllAddresses(addresses: addresses)
+                if hasImportableAddresses {
+                    Button("Unselect All") {
+                        settingsViewModel.unSelectAllAddresses()
+                    }
+                    Button("Select All") {
+                        settingsViewModel.selectAllAddresses(addresses: addresses)
+                    }
                 }
                 Spacer()
                 Button("Import") {
@@ -246,11 +260,13 @@ struct ImportAddressesView: View {
     private func SelectionButtons() -> some View {
         HStack {
             Spacer()
-            Button("Unselect All", role: .cancel) {
-                settingsViewModel.unSelectAllAddresses()
-            }
-            Button("Select All") {
-                settingsViewModel.selectAllAddresses(addresses: addresses)
+            if hasImportableAddresses {
+                Button("Unselect All", role: .cancel) {
+                    settingsViewModel.unSelectAllAddresses()
+                }
+                Button("Select All") {
+                    settingsViewModel.selectAllAddresses(addresses: addresses)
+                }
             }
             Button("Import") {
                 Task {
