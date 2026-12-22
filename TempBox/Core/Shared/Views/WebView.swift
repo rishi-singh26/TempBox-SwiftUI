@@ -35,6 +35,36 @@ enum PDFError: LocalizedError {
     }
 }
 
+/// Shows the email subject in the navigation title once the header's subject line is scrolled away.
+enum SubjectTitle {
+    /// Where the header ends, in CSS pixels from the top of the page. The page has no scripts of
+    /// its own; this runs from the app. `null` when there is no header.
+    static let measureScript = """
+    (function() {
+      var host = document.querySelector('tempbox-header');
+      if (!host) { return null; }
+      return host.getBoundingClientRect().bottom + window.scrollY;
+    })()
+    """
+
+    /// The measured value, or nil when it can't be trusted (no header, hidden header, not a number).
+    static func bottom(from result: Any?) -> CGFloat? {
+        guard let number = result as? NSNumber else { return nil }
+        let value = number.doubleValue
+        guard value.isFinite, value > 0 else { return nil }
+        return CGFloat(value)
+    }
+
+    /// Hidden once the page edge under the bars has reached the bottom of the header.
+    /// - Parameters:
+    ///   - offsetY: `contentOffset.y`
+    ///   - topInset: `adjustedContentInset.top`: what the bars (and banner) cover
+    ///   - zoomScale: converts points to CSS pixels (below 1 when a wide email is shrunk to fit)
+    static func isHidden(offsetY: CGFloat, topInset: CGFloat, zoomScale: CGFloat, subjectBottom: CGFloat) -> Bool {
+        (offsetY + topInset) / max(zoomScale, 0.01) >= subjectBottom
+    }
+}
+
 struct WebView: PlatformViewRepresentable {
     let html: String
     /// Identifies the email shown. Reloading the same one keeps the scroll position.
@@ -42,10 +72,13 @@ struct WebView: PlatformViewRepresentable {
     let appearance: ColorScheme
     /// Pictures that belong to the email, if it has any.
     var inlineImages: InlineImageSource?
+    /// iOS: extra space above the content, for a bar floating over the web view.
+    var topInset: CGFloat = 0
     @ObservedObject var controller: WebViewController
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator()
+        coordinator.controller = controller
         controller.coordinator = coordinator
         return coordinator
     }
@@ -86,11 +119,15 @@ struct WebView: PlatformViewRepresentable {
         applyAppearance(to: webView)
         
 #if os(iOS)
+        applyTopInset(to: webView.scrollView, context: context)
         webView.isOpaque = false
         webView.backgroundColor = .clear
 #endif
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+#if os(iOS)
+        context.coordinator.observeScrolling(of: webView)
+#endif
         context.coordinator.load(html, in: webView, documentId: documentId)
         return webView
     }
@@ -99,11 +136,28 @@ struct WebView: PlatformViewRepresentable {
         // Apply appearance settings on update
         applyAppearance(to: webView)
         context.coordinator.imageHandler?.source = inlineImages
+#if os(iOS)
+        applyTopInset(to: webView.scrollView, context: context)
+#endif
         // Reloading on every SwiftUI update flickers and resets the scroll position.
         guard context.coordinator.loadedHTML != html else { return }
         context.coordinator.load(html, in: webView, documentId: documentId)
     }
     
+#if os(iOS)
+    private func applyTopInset(to scrollView: UIScrollView, context: Context) {
+        // Only our own share is changed; the web view manages the rest of the insets itself.
+        let delta = topInset - context.coordinator.appliedTopInset
+        guard delta != 0 else { return }
+        context.coordinator.appliedTopInset = topInset
+        // Content at the top stays at the top, now below the bar.
+        let wasAtTop = scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 1
+        scrollView.contentInset.top += delta
+        scrollView.verticalScrollIndicatorInsets.top += delta
+        if wasAtTop { scrollView.contentOffset.y -= delta }
+    }
+#endif
+
     private func applyAppearance(to webView: WKWebView) {
         #if os(iOS)
         switch appearance {
@@ -148,7 +202,10 @@ struct WebView: PlatformViewRepresentable {
         /// The web view keeps its scheme handlers only weakly, so the coordinator holds this one.
         var imageHandler: InlineImageSchemeHandler?
         weak var webView: WKWebView?
+        weak var controller: WebViewController?
         var loadedHTML: String?
+        /// iOS: the part of the top inset that `WebView.topInset` added.
+        var appliedTopInset: CGFloat = 0
         
         /// Set while the app's own content is loading.
         private var contentNavigation: WKNavigation?
@@ -167,6 +224,9 @@ struct WebView: PlatformViewRepresentable {
             guard isReload else {
                 pendingScroll = nil
                 reloadedAfterCrash = false
+#if os(iOS)
+                resetSubjectTracking()
+#endif
                 contentNavigation = webView.loadHTMLString(html, baseURL: nil)
                 return
             }
@@ -212,6 +272,9 @@ struct WebView: PlatformViewRepresentable {
                 pendingScroll = nil
                 webView.evaluateJavaScript("window.scrollTo(0, \(y))")
             }
+#if os(iOS)
+            if navigation === contentNavigation { measureSubject() }
+#endif
             contentLoadEnded(navigation)
         }
 
@@ -229,6 +292,59 @@ struct WebView: PlatformViewRepresentable {
             if navigation === contentNavigation { contentNavigation = nil }
         }
         
+#if os(iOS)
+        // MARK: Subject in the title
+
+        private var scrollObservation: NSKeyValueObservation?
+        /// Where the header ends in the page (CSS pixels from the top), once measured.
+        private var subjectBottom: CGFloat?
+        private var measuredWidth: CGFloat = 0
+        /// A measurement of an earlier page must not apply to a newer one.
+        private var measureGeneration = 0
+
+        func observeScrolling(of webView: WKWebView) {
+            scrollObservation = webView.scrollView.observe(\.contentOffset) { [weak self] _, _ in
+                self?.scrollChanged()
+            }
+        }
+
+        func resetSubjectTracking() {
+            measureGeneration += 1
+            subjectBottom = nil
+            measuredWidth = 0
+            controller?.setSubjectHidden(false)
+        }
+
+        private func scrollChanged() {
+            // The header wraps differently at another width, so measure again.
+            if let webView, webView.bounds.width != measuredWidth, subjectBottom != nil {
+                measureSubject()
+            }
+            updateSubjectVisibility()
+        }
+
+        /// App scripts run even with email JavaScript off.
+        private func measureSubject() {
+            guard let webView else { return }
+            measuredWidth = webView.bounds.width
+            measureGeneration += 1
+            let generation = measureGeneration
+            webView.evaluateJavaScript(SubjectTitle.measureScript) { [weak self] result, _ in
+                guard let self, generation == self.measureGeneration else { return }
+                self.subjectBottom = SubjectTitle.bottom(from: result)
+                self.updateSubjectVisibility()
+            }
+        }
+
+        private func updateSubjectVisibility() {
+            guard let webView, let subjectBottom else { return }
+            let scrollView = webView.scrollView
+            controller?.setSubjectHidden(SubjectTitle.isHidden(
+                offsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top,
+                zoomScale: scrollView.zoomScale, subjectBottom: subjectBottom))
+        }
+#endif
+
         private func confirmAndOpenExternally(url: URL) {
 #if os(iOS)
             // Present from the window that holds this email, which may not be the key window.
@@ -391,6 +507,25 @@ final class WebViewController: ObservableObject {
     @Published var findNotFound = false
     /// Bumped each time Find is asked for, so the field takes focus even when the bar is already open.
     @Published var findFocusRequest = 0
+    /// iOS: the subject line has scrolled under the navigation bar, so the title shows it.
+    @Published private(set) var isSubjectHidden = false
+
+    private var subjectHiddenTarget = false
+    private var subjectUpdateScheduled = false
+
+    /// Called while scrolling and while views are being updated, where publishing straight away
+    /// is not allowed. The latest value wins and only a change is published, so scrolling does
+    /// not redraw views.
+    func setSubjectHidden(_ hidden: Bool) {
+        subjectHiddenTarget = hidden
+        guard hidden != isSubjectHidden, !subjectUpdateScheduled else { return }
+        subjectUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.subjectUpdateScheduled = false
+            if self.isSubjectHidden != self.subjectHiddenTarget { self.isSubjectHidden = self.subjectHiddenTarget }
+        }
+    }
 
     @MainActor
     func saveAsPDF() async throws -> Data? {

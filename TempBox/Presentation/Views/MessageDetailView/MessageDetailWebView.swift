@@ -17,6 +17,8 @@ struct MessageDetailWebView: View {
     var message: Message
     var emailBody: MessageBody
     @State private var page: String?
+    /// Measured height of the banner, which floats over the web view on iOS.
+    @State private var bannerHeight: CGFloat = 0
 
     init(message: Message, body: MessageBody) {
         self.message = message
@@ -36,32 +38,35 @@ struct MessageDetailWebView: View {
                     for: message, global: appStore.loadRemoteImages, store: addressStore))
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if appStore.showImagesBlockedBanner,
-               messageDetailController.canShowImages(
-                for: message, global: appStore.loadRemoteImages, store: addressStore) {
-                ImagesBlockedBar {
-                    messageDetailController.imagesShownForMessageId = message.remoteId
-                }
-            }
-#if os(macOS)
-            if webViewController.isFindVisible {
-                EmailFindBar()
-            }
-#endif
-            Group {
-                if let page {
-                    WebView(html: page, documentId: message.remoteId, appearance: emailColorScheme,
-                            inlineImages: inlineImages, controller: webViewController)
-                } else {
-                    Color.clear
-                }
-            }
+    private var showsBanner: Bool {
+        appStore.showImagesBlockedBanner
+            && messageDetailController.canShowImages(
+                for: message, global: appStore.loadRemoteImages, store: addressStore)
+    }
+
+    private var banner: some View {
+        ImagesBlockedBar {
+            messageDetailController.imagesShownForMessageId = message.remoteId
         }
+    }
+
+    @ViewBuilder
+    private var webView: some View {
+        if let page {
+            WebView(html: page, documentId: message.remoteId, appearance: emailColorScheme,
+                    inlineImages: inlineImages, topInset: showsBanner ? bannerHeight : 0,
+                    controller: webViewController)
+        } else {
+            Color.clear
+        }
+    }
+
+    var body: some View {
+        container
         .onAppear { webViewController.hasDocument = true }
         .onDisappear {
             webViewController.hasDocument = false
+            webViewController.setSubjectHidden(false)
             webViewController.closeFind()
         }
         .task(id: pageKey) {
@@ -74,9 +79,41 @@ struct MessageDetailWebView: View {
             page = EmailHTML.document(html: emailBody.htmlString, text: emailBody.text,
                                       senderName: message.senderName, senderAddress: message.senderAddress,
                                       subject: message.subject, dateText: message.createdAtFormatted,
-                                      allowRemoteImages: pageKey.allowImages)
+                                      allowRemoteImages: pageKey.allowImages, layout: Self.layout)
         }
     }
+
+    @ViewBuilder
+    private var container: some View {
+#if os(iOS)
+        // The web view fills the screen, under the bars (as in Mail), and the banner floats over
+        // it. The web view pushes its content down by the banner's height, so the toolbars keep
+        // content behind them. `.all` also covers the find bar, which would otherwise shrink the
+        // web view and leave an opaque strip behind the bottom toolbar.
+        ZStack(alignment: .top) {
+            webView
+                .ignoresSafeArea(.all)
+            if showsBanner {
+                banner
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
+            }
+        }
+#else
+        VStack(spacing: 0) {
+            if showsBanner { banner }
+            if webViewController.isFindVisible {
+                EmailFindBar()
+            }
+            webView
+        }
+#endif
+    }
+
+#if os(iOS)
+    private static let layout = EmailHTML.Layout.mobile
+#else
+    private static let layout = EmailHTML.Layout.desktop
+#endif
 
     private var inlineImages: InlineImageSource {
         let accountId = message.addressId

@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import Combine
 @testable import TempBox
 
 final class EmailHTMLTests: XCTestCase {
@@ -53,6 +54,38 @@ final class EmailHTMLTests: XCTestCase {
 
     func testHeader_includesDate() {
         XCTAssertTrue(header(date: "14th Dec, 10:00").contains("14th Dec, 10:00"))
+    }
+
+    func testHeader_desktopIsSticky() {
+        XCTAssertTrue(EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d").contains("sticky"))
+    }
+
+    func testHeader_mobileIsNotSticky() {
+        let html = EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d", layout: .mobile)
+        XCTAssertFalse(html.contains("sticky"))
+    }
+
+    func testHeader_mobileStillEscapes() {
+        let html = EmailHTML.header(senderName: "<b>n</b>", senderAddress: "a@b.c", subject: "<i>s</i>",
+                                    dateText: "<u>d</u>", layout: .mobile)
+        XCTAssertFalse(html.contains("<b>n"))
+        XCTAssertFalse(html.contains("<i>s"))
+        XCTAssertFalse(html.contains("<u>d"))
+    }
+
+    func testHeader_mobileStyledStaysLightInDarkMode() {
+        let styled = EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d",
+                                      layout: .mobile, appearance: .styled)
+        let plain = EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d",
+                                     layout: .mobile, appearance: .plain)
+        XCTAssertFalse(styled.contains("prefers-color-scheme: dark"))
+        XCTAssertTrue(plain.contains("prefers-color-scheme: dark"))
+    }
+
+    func testDocument_mobileLayoutHasNoStickyHeader() {
+        let doc = EmailHTML.document(html: "<p>x</p>", text: nil, senderName: "A", senderAddress: "a@b.c",
+                                     subject: "s", dateText: "d", allowRemoteImages: false, layout: .mobile)
+        XCTAssertFalse(doc.contains("sticky"))
     }
 
     func testHeader_followsTheThemeThroughCSS() {
@@ -195,5 +228,163 @@ final class EmailHTMLTests: XCTestCase {
         XCTAssertFalse(EmailHTML.hasRemoteImages(#"<a href="https://x.test/a.png">link</a>"#))
         XCTAssertFalse(EmailHTML.hasRemoteImages("plain https://x.test/a.png"))
         XCTAssertFalse(EmailHTML.hasRemoteImages(nil))
+    }
+
+    // MARK: - layout
+
+    func testHeader_desktopKeepsItsGrayCard() {
+        let html = header()
+        XCTAssertTrue(html.contains("#f5f5f7"))
+        XCTAssertTrue(html.contains("position: sticky"))
+    }
+
+    func testHeader_mobileIsFlatWithItsOwnBackground() {
+        let html = EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d", layout: .mobile)
+        XCTAssertFalse(html.contains("#f5f5f7"))
+        XCTAssertTrue(html.contains("position: static"))
+        XCTAssertTrue(html.contains("background: #ffffff"))
+    }
+
+    func testHeader_mobileAdaptiveAndPlainFollowTheTheme() {
+        for look in [EmailHTML.Appearance.plain, .adaptive] {
+            let html = EmailHTML.header(senderName: "A", senderAddress: "a@b.c", subject: "s", dateText: "d",
+                                        layout: .mobile, appearance: look)
+            XCTAssertTrue(html.contains("#1a1a1a"), "\(look)")
+        }
+    }
+
+    func testHeader_mobileKeepsMailtoAndInitials() {
+        let html = EmailHTML.header(senderName: "Alice Smith", senderAddress: "alice@test.io", subject: "s",
+                                    dateText: "d", layout: .mobile)
+        XCTAssertTrue(html.contains("mailto:alice@test.io"))
+        XCTAssertTrue(html.contains("AS"))
+    }
+
+    func testHeader_mobileWithoutSenderNameShowsAddressOnly() {
+        let html = EmailHTML.header(senderName: "", senderAddress: "only@test.io", subject: "s", dateText: "d",
+                                    layout: .mobile)
+        XCTAssertFalse(html.contains("mailto:"))
+        XCTAssertTrue(html.contains("only@test.io"))
+    }
+
+    func testDocument_layoutDefaultsToDesktop() {
+        let doc = EmailHTML.document(html: "<p>x</p>", text: nil, senderName: "A", senderAddress: "a@b.c",
+                                     subject: "s", dateText: "d", allowRemoteImages: false)
+        XCTAssertTrue(doc.contains("sticky"))
+    }
+
+    func testDocument_mobileStyledEmailGetsALightHeaderOnly() {
+        let doc = EmailHTML.document(html: "<div style=\"color:red\">x</div>", text: nil, senderName: "A",
+                                     senderAddress: "a@b.c", subject: "s", dateText: "d",
+                                     allowRemoteImages: false, layout: .mobile)
+        // The page forces light, so the header can't switch to white-on-dark.
+        XCTAssertFalse(doc.contains("#1a1a1a"))
+    }
+
+    func testDocument_mobilePlainTextKeepsDarkHeader() {
+        let doc = EmailHTML.document(html: nil, text: "hello", senderName: "A", senderAddress: "a@b.c",
+                                     subject: "s", dateText: "d", allowRemoteImages: false, layout: .mobile)
+        XCTAssertTrue(doc.contains("#1a1a1a"))
+    }
+}
+
+// MARK: - Subject in the title
+
+final class SubjectTitleTests: XCTestCase {
+
+    func testBottom_acceptsNumbers() {
+        XCTAssertEqual(SubjectTitle.bottom(from: NSNumber(value: 123.5)), 123.5)
+        XCTAssertEqual(SubjectTitle.bottom(from: 90 as Int), 90)
+    }
+
+    func testBottom_rejectsMissingOrUnusableValues() {
+        XCTAssertNil(SubjectTitle.bottom(from: nil))
+        XCTAssertNil(SubjectTitle.bottom(from: NSNull()))
+        XCTAssertNil(SubjectTitle.bottom(from: "120"))
+        XCTAssertNil(SubjectTitle.bottom(from: 0))
+        XCTAssertNil(SubjectTitle.bottom(from: -5))
+        XCTAssertNil(SubjectTitle.bottom(from: Double.nan))
+        XCTAssertNil(SubjectTitle.bottom(from: Double.infinity))
+    }
+
+    func testIsHidden_atRestIsVisible() {
+        // At rest the offset is minus the inset: the page top sits just under the bars.
+        XCTAssertFalse(SubjectTitle.isHidden(offsetY: -100, topInset: 100, zoomScale: 1, subjectBottom: 120))
+    }
+
+    func testIsHidden_switchesAtTheHeaderBottom() {
+        XCTAssertFalse(SubjectTitle.isHidden(offsetY: 19, topInset: 100, zoomScale: 1, subjectBottom: 120))
+        XCTAssertTrue(SubjectTitle.isHidden(offsetY: 20, topInset: 100, zoomScale: 1, subjectBottom: 120))
+        XCTAssertTrue(SubjectTitle.isHidden(offsetY: 2000, topInset: 100, zoomScale: 1, subjectBottom: 120))
+    }
+
+    func testIsHidden_bannerInsetCountsAsCovered() {
+        // A 30 pt banner under the bar hides the subject 30 pt sooner.
+        XCTAssertTrue(SubjectTitle.isHidden(offsetY: -10, topInset: 130, zoomScale: 1, subjectBottom: 120))
+    }
+
+    func testIsHidden_zoomedOutPageScalesToCSSPixels() {
+        // Shrunk to half size: 60 pt scrolled is 120 CSS px.
+        XCTAssertTrue(SubjectTitle.isHidden(offsetY: 60, topInset: 0, zoomScale: 0.5, subjectBottom: 120))
+        XCTAssertFalse(SubjectTitle.isHidden(offsetY: 59, topInset: 0, zoomScale: 0.5, subjectBottom: 120))
+    }
+
+    func testIsHidden_bounceAtTheTopIsVisible() {
+        XCTAssertFalse(SubjectTitle.isHidden(offsetY: -300, topInset: 100, zoomScale: 1, subjectBottom: 120))
+    }
+
+    func testIsHidden_survivesAZeroZoomScale() {
+        XCTAssertTrue(SubjectTitle.isHidden(offsetY: 1, topInset: 0, zoomScale: 0, subjectBottom: 1))
+    }
+}
+
+@MainActor
+final class WebViewControllerSubjectTests: XCTestCase {
+
+    private func settle() async { try? await Task.sleep(for: .milliseconds(50)) }
+
+    func testStartsVisible() {
+        XCTAssertFalse(WebViewController().isSubjectHidden)
+    }
+
+    func testPublishesOnlyAfterTheCurrentUpdateEnds() async {
+        let controller = WebViewController()
+        controller.setSubjectHidden(true)
+        XCTAssertFalse(controller.isSubjectHidden, "not while a view update may be running")
+        await settle()
+        XCTAssertTrue(controller.isSubjectHidden)
+    }
+
+    func testLatestValueWins() async {
+        let controller = WebViewController()
+        controller.setSubjectHidden(true)
+        controller.setSubjectHidden(false)
+        await settle()
+        XCTAssertFalse(controller.isSubjectHidden)
+    }
+
+    func testUnchangedValueIsNotPublishedAgain() async {
+        let controller = WebViewController()
+        var changes = 0
+        let cancellable = controller.$isSubjectHidden.dropFirst().sink { _ in changes += 1 }
+        controller.setSubjectHidden(false)
+        controller.setSubjectHidden(true)
+        controller.setSubjectHidden(true)
+        await settle()
+        controller.setSubjectHidden(true)
+        await settle()
+        XCTAssertEqual(changes, 1)
+        cancellable.cancel()
+    }
+
+    func testCanHideAgainAfterReset() async {
+        let controller = WebViewController()
+        controller.setSubjectHidden(true)
+        await settle()
+        controller.setSubjectHidden(false)
+        await settle()
+        controller.setSubjectHidden(true)
+        await settle()
+        XCTAssertTrue(controller.isSubjectHidden)
     }
 }
