@@ -130,6 +130,24 @@ final class EmailDocumentRenderingTests: XCTestCase {
         try await assertHeaderShows("while scrolled")
     }
 
+    func testReloadingTheSameEmailKeepsTheScrollPosition() async throws {
+        func page(_ tail: String) -> String {
+            EmailHTML.document(html: "<div style=\"height:3000px\">tall</div>\(tail)", text: nil, senderName: "A",
+                               senderAddress: "a@b.c", subject: "S", dateText: "Today", allowRemoteImages: false)
+        }
+        coordinator.load(page("one"), in: webView, documentId: "m1")
+        _ = await waitUntil { !self.webView.isLoading }
+        _ = try await js("window.scrollTo(0, 700); 1")
+
+        coordinator.load(page("two"), in: webView, documentId: "m1")
+        let kept = await waitUntil { (try? await self.js("window.scrollY")) == "700" }
+        XCTAssertTrue(kept, "Same email: scroll is restored")
+
+        coordinator.load(page("three"), in: webView, documentId: "m2")
+        let reset = await waitUntil { (try? await self.js("window.scrollY")) == "0" }
+        XCTAssertTrue(reset, "Another email starts at the top")
+    }
+
     func testHeaderIsFlush() async throws {
         try await render(text: "hello")
         let radius = try await js("getComputedStyle(\(card)).borderTopLeftRadius")

@@ -40,6 +40,7 @@ struct MessageDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             MessageContentView(message: message)
                 .id(message.remoteId)
+                .id(message.remoteId)
         }
         .background(Color(hex: emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"))
         // "Show Images" lasts only while this email stays open.
@@ -122,9 +123,12 @@ struct MessageDetailView: View {
 /// The only part of the detail screen that loads the message body.
 private struct MessageContentView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(\.isNetworkConnected) private var isNetworkConnected
 
     let message: Message
     @Query private var bodies: [MessageBody]
+    @State private var loadError: Error?
+    @State private var attempt = 0
 
     init(message: Message) {
         self.message = message
@@ -132,31 +136,57 @@ private struct MessageContentView: View {
         _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
     }
 
+    /// A new value starts a new load: retrying, or the connection coming back.
+    private struct LoadKey: Hashable {
+        let attempt: Int
+        let isConnected: Bool
+    }
+
     var body: some View {
-        Group {
-            if let body = bodies.first {
-                MessageDetailWebView(message: message, html: body.htmlString, text: body.text)
-            } else {
-                Spacer()
+        content
+            .task(id: LoadKey(attempt: attempt, isConnected: isNetworkConnected == true)) {
+                await load()
             }
-            if addressStore.loadingCompleteMessage {
-                EmptyView()
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let body = bodies.first {
+            MessageDetailWebView(message: message, body: body)
+        } else if message.isRemovedFromRemote || isNotFound {
+            ContentUnavailableView(
+                "No Longer Available",
+                systemImage: "envelope.badge.shield.half.filled",
+                description: Text("This email was removed from the server.")
+            )
+        } else if let loadError {
+            ContentUnavailableView {
+                Label("Couldn't Load Email", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(loadError.localizedDescription)
+            } actions: {
+                Button("Retry") { attempt += 1 }
             }
-        }
-        .task {
-            await addressStore.fetchCompleteMessage(of: message)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
-}
 
-struct EmptyView: View {
-    var body: some View {
-        VStack {
-            Spacer()
-            ProgressView()
-                .frame(width: 25, height: 25)
-            Spacer()
+    private var isNotFound: Bool {
+        if case MailTMError.notFound? = loadError { return true }
+        return false
+    }
+
+    private func load() async {
+        guard bodies.isEmpty else { return }
+        do {
+            try await addressStore.fetchCompleteMessage(of: message)
+            loadError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled { loadError = error }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

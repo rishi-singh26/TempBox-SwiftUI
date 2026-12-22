@@ -37,6 +37,8 @@ enum PDFError: LocalizedError {
 
 struct WebView: PlatformViewRepresentable {
     let html: String
+    /// Identifies the email shown. Reloading the same one keeps the scroll position.
+    var documentId: String?
     let appearance: ColorScheme
     @ObservedObject var controller: WebViewController
 
@@ -77,7 +79,7 @@ struct WebView: PlatformViewRepresentable {
 #endif
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
-        context.coordinator.load(html, in: webView)
+        context.coordinator.load(html, in: webView, documentId: documentId)
         return webView
     }
 
@@ -86,7 +88,7 @@ struct WebView: PlatformViewRepresentable {
         applyAppearance(to: webView)
         // Reloading on every SwiftUI update flickers and resets the scroll position.
         guard context.coordinator.loadedHTML != html else { return }
-        context.coordinator.load(html, in: webView)
+        context.coordinator.load(html, in: webView, documentId: documentId)
     }
     
     private func applyAppearance(to webView: WKWebView) {
@@ -138,9 +140,25 @@ struct WebView: PlatformViewRepresentable {
         /// Replaced by tests, so they never show an alert.
         var openExternally: ((URL) -> Void)?
 
-        func load(_ html: String, in webView: WKWebView) {
+        private var documentId: String?
+        /// Where to scroll once a reload of the same email has loaded.
+        private var pendingScroll: Double?
+
+        func load(_ html: String, in webView: WKWebView, documentId: String? = nil) {
+            let isReload = documentId != nil && documentId == self.documentId && loadedHTML != nil
+            self.documentId = documentId
             loadedHTML = html
-            contentNavigation = webView.loadHTMLString(html, baseURL: nil)
+            guard isReload else {
+                pendingScroll = nil
+                contentNavigation = webView.loadHTMLString(html, baseURL: nil)
+                return
+            }
+            // App scripts still run with email JavaScript off.
+            webView.evaluateJavaScript("window.scrollY") { [weak self, weak webView] result, _ in
+                guard let self, let webView, self.loadedHTML == html else { return }
+                self.pendingScroll = result as? Double
+                self.contentNavigation = webView.loadHTMLString(html, baseURL: nil)
+            }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -165,6 +183,10 @@ struct WebView: PlatformViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if navigation === contentNavigation, let y = pendingScroll {
+                pendingScroll = nil
+                webView.evaluateJavaScript("window.scrollTo(0, \(y))")
+            }
             contentLoadEnded(navigation)
         }
 

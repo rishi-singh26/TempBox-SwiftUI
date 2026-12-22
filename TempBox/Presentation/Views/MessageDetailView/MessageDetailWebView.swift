@@ -15,21 +15,44 @@ struct MessageDetailWebView: View {
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     
     var message: Message
-    var html: String?
-    var text: String?
-    
+    var emailBody: MessageBody
+    @State private var page: String?
+
+    init(message: Message, body: MessageBody) {
+        self.message = message
+        self.emailBody = body
+    }
+
+    /// The page is rebuilt only when one of these changes, not on every redraw.
+    private struct PageKey: Hashable {
+        let messageId: String
+        let fetchedAt: Date
+        let allowImages: Bool
+    }
+
+    private var pageKey: PageKey {
+        PageKey(messageId: message.remoteId, fetchedAt: emailBody.fetchedAt,
+                allowImages: messageDetailController.showsRemoteImages(
+                    for: message, global: appStore.loadRemoteImages, store: addressStore))
+    }
+
     var body: some View {
-        WebView(html: processedHTML, appearance: emailColorScheme, controller: webViewController)
+        Group {
+            if let page {
+                WebView(html: page, documentId: message.remoteId, appearance: emailColorScheme,
+                        controller: webViewController)
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: pageKey) {
+            page = EmailHTML.document(html: emailBody.htmlString, text: emailBody.text,
+                                      senderName: message.senderName, senderAddress: message.senderAddress,
+                                      subject: message.subject, dateText: message.createdAtFormatted,
+                                      allowRemoteImages: pageKey.allowImages)
+        }
     }
-    
-    private var processedHTML: String {
-        let allowImages = messageDetailController.showsRemoteImages(
-            for: message, global: appStore.loadRemoteImages, store: addressStore)
-        return EmailHTML.document(html: html, text: text, senderName: message.senderName,
-                                  senderAddress: message.senderAddress, subject: message.subject,
-                                  dateText: message.createdAtFormatted, allowRemoteImages: allowImages)
-    }
-    
+
     private var emailColorScheme: ColorScheme {
         switch appStore.webViewColorScheme {
         case .dark:

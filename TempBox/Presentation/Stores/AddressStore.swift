@@ -13,7 +13,6 @@ import Combine
 @MainActor
 final class AddressStore {
     // MARK: - Fetch state
-    var loadingCompleteMessage: Bool = false
 
     // MARK: - Private
     private let environment: AppEnvironment
@@ -120,15 +119,9 @@ final class AddressStore {
     }
 
     /// Downloads the body of a message unless it is already stored.
-    func fetchCompleteMessage(of message: Message) async {
+    func fetchCompleteMessage(of message: Message) async throws {
         guard !message.isRemovedFromRemote else { return }
-        loadingCompleteMessage = true
-        defer { loadingCompleteMessage = false }
-        do {
-            try await environment.sync.ensureBody(remoteId: message.remoteId, accountId: message.addressId)
-        } catch {
-            print("AddressStore.fetchCompleteMessage error: \(error.localizedDescription)")
-        }
+        try await environment.sync.ensureBody(remoteId: message.remoteId, accountId: message.addressId)
     }
 
     // MARK: - Server accounts
