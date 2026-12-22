@@ -9,11 +9,12 @@ import SwiftUI
 
 struct MessagesView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(AddressesViewModel.self) private var addressesViewModel
     @Environment(MessagesViewModel.self) private var controller
 
     var body: some View {
-        if let safeAddress = addressStore.selectedAddress {
+        if let safeAddress = windowState.selectedAddress {
             MessagesViewBuilder(address: safeAddress)
         } else {
             NoAddressSelectedView()
@@ -45,9 +46,9 @@ struct MessagesView: View {
             await addressStore.fetchMessages(for: address)
         }
         .toolbar(content: {
-            if !addressStore.showUnifiedInbox {
+            if !windowState.showUnifiedInbox {
                 ToolbarItem {
-                    Button("Address Information", systemImage: "info.circle") {
+                    Button("Address Information", systemImage: "info") {
                         addressesViewModel.selectedAddForInfoSheet = address
                         addressesViewModel.isAddressInfoSheetOpen = true
                     }
@@ -60,10 +61,10 @@ struct MessagesView: View {
 
     private var selectionBinding: Binding<Message?> {
         Binding(
-            get: { addressStore.selectedMessage },
+            get: { windowState.selectedMessage },
             set: { newVal in
                 DispatchQueue.main.async {
-                    addressStore.selectedMessage = newVal
+                    windowState.selectedMessage = newVal
                 }
             }
         )

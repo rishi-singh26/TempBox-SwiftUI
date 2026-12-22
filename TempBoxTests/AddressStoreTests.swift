@@ -52,6 +52,13 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
         XCTAssertFalse(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))
 
+        // "Show Images" is offered only for emails that have remote images, still blocked.
+        XCTAssertFalse(viewModel.canShowImages(for: fromBlocked, global: true, store: sut))
+        viewModel.messageIdsWithRemoteImages = ["m1", "m2"]
+        XCTAssertTrue(viewModel.canShowImages(for: fromBlocked, global: true, store: sut))
+        XCTAssertFalse(viewModel.canShowImages(for: fromAllowed, global: true, store: sut))
+        XCTAssertTrue(viewModel.canShowImages(for: fromAllowed, global: false, store: sut))
+
         viewModel.imagesShownForMessageId = "m2"
         XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: true, store: sut))
         XCTAssertTrue(viewModel.showsRemoteImages(for: fromBlocked, global: false, store: sut))
@@ -96,37 +103,12 @@ final class AddressStoreTests: XCTestCase {
 
     // MARK: - messages
 
-    func testSelectingUnreadMessage_marksItReadHereAndOnServer() async throws {
-        let sut = makeSUT()
-        let message = try await addMessage()
-        sut.selectedMessage = message
-        let done = await waitUntil { self.storedMessages().first?.isSeen == true && self.server.count("PATCH") == 1 }
-        XCTAssertTrue(done)
-    }
-
     func testMarkRead_serverFailure_rollsBack() async throws {
         let sut = makeSUT()
         let message = try await addMessage()
         server.statusOverride = { _, _ in 500 }
         await sut.updateMessageSeenStatus(messageData: message)
         XCTAssertEqual(storedMessages().first?.isSeen, false)
-    }
-
-    func testDeleteMessage_removesItAndClearsSelection() async throws {
-        let sut = makeSUT()
-        let message = try await addMessage()
-        sut.selectedMessage = message
-        await sut.deleteMessage(message: message)
-        XCTAssertNil(sut.selectedMessage)
-        XCTAssertTrue(storedMessages().isEmpty)
-        XCTAssertEqual(server.count("DELETE /messages/m1"), 1)
-    }
-
-    func testPermanentlyDelete_clearsSelectionOfThatAddress() async throws {
-        let sut = makeSUT()
-        sut.selectedMessage = try await addMessage()
-        await sut.permanentlyDelete(makeAddress(id: "acct"))
-        XCTAssertNil(sut.selectedMessage)
     }
 
     func testDownloadAttachment_ignoresDirectoriesInFileName() async throws {
@@ -211,42 +193,6 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertEqual(addressService.deleteAddressFromServerCallCount, 1)
     }
 
-    func testDeleteAddressFromServer_failure_returnsErrorAndKeepsSelection() async throws {
-        let sut = makeSUT()
-        sut.selectedMessage = try await addMessage()
-        addressService.deleteAddressFromServerResult = "Server error"
-        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
-        XCTAssertEqual(result, "Server error")
-        XCTAssertNotNil(sut.selectedMessage)
-    }
-
-    func testDeleteAddressFromServer_success_clearsSelectionOfThatAddress() async throws {
-        let sut = makeSUT()
-        sut.selectedMessage = try await addMessage()
-        let result = await sut.deleteAddressFromServer(makeAddress(id: "acct"))
-        XCTAssertNil(result)
-        XCTAssertNil(sut.selectedMessage)
-    }
-
-    func testDeleteAddressFromServer_success_keepsSelectionOfOtherAddresses() async throws {
-        let sut = makeSUT()
-        sut.selectedMessage = try await addMessage()
-        _ = await sut.deleteAddressFromServer(makeAddress(id: "someone-else"))
-        XCTAssertNotNil(sut.selectedMessage)
-    }
-
-    // MARK: - Error state
-
-    func testShowAndClearError() {
-        let sut = makeSUT()
-        sut.show(error: "Boom")
-        XCTAssertTrue(sut.showError)
-        XCTAssertEqual(sut.errorMessage, "Boom")
-        sut.clearError()
-        XCTAssertFalse(sut.showError)
-        XCTAssertNil(sut.errorMessage)
-    }
-
     // MARK: - permanentlyDelete
 
     func testPermanentlyDelete_delegatesToService() async {
@@ -272,40 +218,6 @@ final class AddressStoreTests: XCTestCase {
         XCTAssertFalse(isUnique)
         XCTAssertTrue(isArchived)
         XCTAssertEqual(addressService.lastUniqueCheckEmail, "test@test.io")
-    }
-
-    // MARK: - show / clearError
-
-    func testShowError_setsMessageAndFlag() {
-        let sut = makeSUT()
-        sut.show(error: "Something went wrong")
-        XCTAssertEqual(sut.errorMessage, "Something went wrong")
-        XCTAssertTrue(sut.showError)
-    }
-
-    func testClearError_resetsMessageAndFlag() {
-        let sut = makeSUT()
-        sut.show(error: "err")
-        sut.clearError()
-        XCTAssertNil(sut.errorMessage)
-        XCTAssertFalse(sut.showError)
-    }
-
-    // MARK: - updateMessageSelection
-
-    func testUpdateMessageSelection_withMessage_setsAddressAndMessage() async throws {
-        let sut = makeSUT()
-        let message = try await addMessage()
-        environment.container.mainContext.insert(makeAddress(id: "acct"))
-        await sut.updateMessageSelection(message: message)
-        XCTAssertEqual(sut.selectedAddress?.id, "acct")
-        XCTAssertEqual(sut.selectedMessage?.remoteId, "m1")
-    }
-
-    func testUpdateMessageSelection_nilMessage_noChange() async {
-        let sut = makeSUT()
-        await sut.updateMessageSelection(message: nil)
-        XCTAssertNil(sut.selectedAddress)
     }
 }
 

@@ -15,17 +15,16 @@ struct TempBoxApp: App {
     @Environment(\.openWindow) var openWindow
     @Environment(\.scenePhase) private var scenePhase
 
-    // Migrated to @Observable → @State
+    // Shared by every window. Per-window state is created in `WindowRoot`.
     @State private var addressStore: AddressStore
     @State private var appStore = AppStore()
-    @State private var addressesViewModel = AddressesViewModel()
+#if os(macOS)
+    /// The single Settings window. On iOS each window has its own.
     @State private var settingsViewModel = SettingsViewModel()
-    @State private var messagesViewModel = MessagesViewModel()
-    @State private var messageDetailViewModel = MessageDetailViewModel()
+#endif
 
     // NOT migrated — remain @StateObject / @EnvironmentObject
     @StateObject private var iapManager = IAPManager()
-    @StateObject private var webViewController = WebViewController()
     @StateObject private var remoteDataManager = RemoteDataManager()
     @StateObject private var networkMonitor: NetworkMonitor
 
@@ -55,19 +54,13 @@ struct TempBoxApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                // Migrated
+            WindowRoot(store: addressStore)
                 .environment(addressStore)
                 .environment(appStore)
-                .environment(addressesViewModel)
-                .environment(settingsViewModel)
-                .environment(messagesViewModel)
-                .environment(messageDetailViewModel)
                 .environment(\.isNetworkConnected, networkMonitor.isConnected)
                 .environment(\.connectionType, networkMonitor.connectionType)
                 // Not migrated
                 .environmentObject(iapManager)
-                .environmentObject(webViewController)
                 .environmentObject(remoteDataManager)
         }
         .modelContainer(sharedModelContainer)
@@ -77,6 +70,7 @@ struct TempBoxApp: App {
 #if os(macOS)
         .commands {
             SidebarCommands()
+            EmailCommands()
             CommandGroup(replacing: .appSettings) {
                 Button(action: {
                     openWindow(id: "settings")
@@ -93,7 +87,6 @@ struct TempBoxApp: App {
             SettingsView()
                 .environment(addressStore)
                 .environment(appStore)
-                .environment(addressesViewModel)
                 .environment(settingsViewModel)
                 .environmentObject(remoteDataManager)
                 .environmentObject(iapManager)
@@ -105,6 +98,69 @@ struct TempBoxApp: App {
 #endif
     }
 }
+
+/// Owns everything that must differ from one window to another.
+struct WindowRoot: View {
+    @State private var windowState: WindowState
+    @State private var addressesViewModel = AddressesViewModel()
+    @State private var messagesViewModel = MessagesViewModel()
+    @State private var messageDetailViewModel = MessageDetailViewModel()
+#if os(iOS)
+    @State private var settingsViewModel = SettingsViewModel()
+#endif
+    @StateObject private var webViewController = WebViewController()
+
+    init(store: AddressStore) {
+        _windowState = State(initialValue: WindowState(store: store))
+    }
+
+    var body: some View {
+        RootView()
+            .environment(windowState)
+            .environment(addressesViewModel)
+            .environment(messagesViewModel)
+            .environment(messageDetailViewModel)
+#if os(iOS)
+            .environment(settingsViewModel)
+#endif
+            .environmentObject(webViewController)
+#if os(macOS)
+            .focusedSceneObject(webViewController)
+#endif
+    }
+}
+
+#if os(macOS)
+/// Find and zoom for the email in the front window.
+struct EmailCommands: Commands {
+    @FocusedObject private var web: WebViewController?
+
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Button("Find in Email…") { web?.showFind() }
+                .keyboardShortcut("f")
+                .disabled(web?.hasDocument != true)
+            Button("Find Next") { web?.find() }
+                .keyboardShortcut("g")
+                .disabled(web?.isFindVisible != true)
+            Button("Find Previous") { web?.find(forward: false) }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(web?.isFindVisible != true)
+        }
+        CommandGroup(after: .toolbar) {
+            Button("Zoom In") { web?.zoom(by: 0.1) }
+                .keyboardShortcut("+")
+                .disabled(web?.hasDocument != true)
+            Button("Zoom Out") { web?.zoom(by: -0.1) }
+                .keyboardShortcut("-")
+                .disabled(web?.hasDocument != true)
+            Button("Actual Size") { web?.resetZoom() }
+                .keyboardShortcut("0")
+                .disabled(web?.hasDocument != true)
+        }
+    }
+}
+#endif
 
 struct RootView: View {
     @Environment(\.colorScheme) var colorScheme

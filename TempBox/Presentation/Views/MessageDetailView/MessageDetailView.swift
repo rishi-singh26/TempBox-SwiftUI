@@ -10,16 +10,18 @@ import SwiftData
 
 struct MessageDetailView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @Environment(AppStore.self) private var appStore
+    @EnvironmentObject private var webViewController: WebViewController
 
     @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
-        if addressStore.selectedAddress != nil, let safeMessage = addressStore.selectedMessage {
+        if windowState.selectedAddress != nil, let safeMessage = windowState.selectedMessage {
             MessageViewBuilder(message: safeMessage)
         } else {
-            if addressStore.selectedAddress == nil {
+            if windowState.selectedAddress == nil {
                 NoAddressSelectedView()
             } else {
                 ContentUnavailableView(
@@ -61,7 +63,7 @@ struct MessageDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(content: {
             ToolbarItemGroup {
-                if let selectedMessage = addressStore.selectedMessage,
+                if let selectedMessage = windowState.selectedMessage,
                    selectedMessage.id == message.id,
                    selectedMessage.hasAttachments {
                     Button("Show attachments", systemImage: "paperclip") {
@@ -80,14 +82,14 @@ struct MessageDetailView: View {
                     }
                     .pickerStyle(.inline)
                     Divider()
-                    if !messageDetailController.showsRemoteImages(
+                    if messageDetailController.canShowImages(
                         for: message, global: appStore.loadRemoteImages, store: addressStore) {
                         Button("Show Images", systemImage: "photo") {
                             messageDetailController.imagesShownForMessageId = message.remoteId
                         }
                         .help("Show images in this email")
                     }
-                    Button("Message Information", systemImage: "info.circle") {
+                    Button("Message Information", systemImage: "info") {
                         messageDetailController.showMessageInfoSheet = true
                     }
                     .help("Show message information")
@@ -97,11 +99,19 @@ struct MessageDetailView: View {
                     }
                     .help("Share email")
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
             }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Spacer()
+                Button("Find in Email", systemImage: "magnifyingglass") {
+                    webViewController.showFind()
+                }
+                .help("Find text in this email")
+            }
         })
-        .preferredColorScheme(emailColorScheme)
+        // Only when the user chose a theme; pinning the system one would ignore later system changes.
+        .preferredColorScheme(appStore.webViewColorScheme == .system ? nil : emailColorScheme)
 #endif
     }
 
@@ -120,9 +130,12 @@ struct MessageDetailView: View {
 /// The only part of the detail screen that loads the message body.
 private struct MessageContentView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(\.isNetworkConnected) private var isNetworkConnected
 
     let message: Message
     @Query private var bodies: [MessageBody]
+    @State private var loadError: Error?
+    @State private var attempt = 0
 
     init(message: Message) {
         self.message = message
@@ -130,36 +143,57 @@ private struct MessageContentView: View {
         _bodies = Query(filter: #Predicate<MessageBody> { $0.messageRemoteId == id })
     }
 
-    private var displayHTML: String? {
-        guard let body = bodies.first else { return nil }
-        return EmailHTML.displayHTML(html: body.htmlString, text: body.text)
+    /// A new value starts a new load: retrying, or the connection coming back.
+    private struct LoadKey: Hashable {
+        let attempt: Int
+        let isConnected: Bool
     }
 
     var body: some View {
-        Group {
-            if let html = displayHTML {
-                MessageDetailWebView(message: message, html: html)
-            } else {
-                Spacer()
+        content
+            .task(id: LoadKey(attempt: attempt, isConnected: isNetworkConnected == true)) {
+                await load()
             }
-            if addressStore.loadingCompleteMessage {
-                EmptyView()
-            }
-        }
-        .task {
-            await addressStore.fetchCompleteMessage(of: message)
-        }
     }
-}
 
-struct EmptyView: View {
-    var body: some View {
-        VStack {
-            Spacer()
+    @ViewBuilder
+    private var content: some View {
+        if let body = bodies.first {
+            MessageDetailWebView(message: message, body: body)
+        } else if message.isRemovedFromRemote || isNotFound {
+            ContentUnavailableView(
+                "No Longer Available",
+                systemImage: "envelope.badge.shield.half.filled",
+                description: Text("This email was removed from the server.")
+            )
+        } else if let loadError {
+            ContentUnavailableView {
+                Label("Couldn't Load Email", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(loadError.localizedDescription)
+            } actions: {
+                Button("Retry") { attempt += 1 }
+            }
+        } else {
             ProgressView()
-                .frame(width: 25, height: 25)
-            Spacer()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var isNotFound: Bool {
+        if case MailTMError.notFound? = loadError { return true }
+        return false
+    }
+
+    private func load() async {
+        guard bodies.isEmpty else { return }
+        do {
+            try await addressStore.fetchCompleteMessage(of: message)
+            loadError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled { loadError = error }
+        }
     }
 }

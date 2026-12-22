@@ -24,6 +24,15 @@ class MessageDetailViewModel {
             || (global && !store.blocksRemoteImages(addressId: message.addressId))
     }
 
+    /// Emails that point at remote images, found when their page is built.
+    var messageIdsWithRemoteImages: Set<String> = []
+
+    /// True when the email has images that are still blocked, so "Show Images" has something to do.
+    func canShowImages(for message: Message, global: Bool, store: AddressStore) -> Bool {
+        messageIdsWithRemoteImages.contains(message.remoteId)
+            && !showsRemoteImages(for: message, global: global, store: store)
+    }
+
     // MARK: - Attachment View navigation properties
     var selectedAttachment: AttachmentInfo? = nil
 

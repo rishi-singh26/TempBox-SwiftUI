@@ -12,7 +12,7 @@ struct AddressesListView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
 
-    @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(AddressesViewModel.self) private var addressesViewModel
     @Environment(AppStore.self) private var appStore
 
@@ -91,12 +91,12 @@ struct AddressesListView: View {
         let emptyAddress = Address.empty(id: KUnifiedInboxId)
         let selectionBinding = Binding<Address?>(
             get: {
-                addressStore.showUnifiedInbox ? emptyAddress : addressStore.selectedAddress
+                windowState.showUnifiedInbox ? emptyAddress : windowState.selectedAddress
             },
             set: { newVal in
                 Task { @MainActor in
-                    addressStore.selectedAddress = newVal
-                    addressStore.showUnifiedInbox = newVal?.id == KUnifiedInboxId
+                    windowState.selectedAddress = newVal
+                    windowState.showUnifiedInbox = newVal?.id == KUnifiedInboxId
                 }
             }
         )
@@ -136,9 +136,9 @@ struct AddressesListView: View {
     @ViewBuilder
     private func UnifiedInboxButton(_ emptyAddress: Address) -> some View {
         Button {
-            addressStore.selectedAddress = emptyAddress
-            addressStore.showUnifiedInbox = true
-            appStore.path.append(emptyAddress)
+            windowState.selectedAddress = emptyAddress
+            windowState.showUnifiedInbox = true
+            windowState.path.append(emptyAddress)
         } label: {
             UnifiedInboxLabel()
         }

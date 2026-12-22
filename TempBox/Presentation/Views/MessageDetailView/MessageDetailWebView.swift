@@ -15,109 +15,76 @@ struct MessageDetailWebView: View {
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     
     var message: Message
-    var html: String
-    
+    var emailBody: MessageBody
+    @State private var page: String?
+
+    init(message: Message, body: MessageBody) {
+        self.message = message
+        self.emailBody = body
+    }
+
+    /// The page is rebuilt only when one of these changes, not on every redraw.
+    private struct PageKey: Hashable {
+        let messageId: String
+        let fetchedAt: Date
+        let allowImages: Bool
+    }
+
+    private var pageKey: PageKey {
+        PageKey(messageId: message.remoteId, fetchedAt: emailBody.fetchedAt,
+                allowImages: messageDetailController.showsRemoteImages(
+                    for: message, global: appStore.loadRemoteImages, store: addressStore))
+    }
+
     var body: some View {
-        WebView(html: processedHTML, appearance: emailColorScheme, controller: webViewController)
-    }
-    
-
-    private var processedHTML: String {
-        let allowImages = messageDetailController.showsRemoteImages(
-            for: message, global: appStore.loadRemoteImages, store: addressStore)
-        return EmailHTML.contentSecurityPolicy(allowRemoteImages: allowImages) + buildHTML()
-    }
-
-    private func buildHTML() -> String {
-        let headerHTML = messageHeaderHTML()
-        
-        // Dont override styles set with the email
-        if html.contains("style") {
-            var modifiedHTML = html
-            if let bodyOpenRange = modifiedHTML.range(of: "<body[^>]*>", options: .regularExpression) {
-                modifiedHTML.insert(contentsOf: headerHTML, at: bodyOpenRange.upperBound)
+        VStack(spacing: 0) {
+            if messageDetailController.canShowImages(
+                for: message, global: appStore.loadRemoteImages, store: addressStore) {
+                ImagesBlockedBar {
+                    messageDetailController.imagesShownForMessageId = message.remoteId
+                }
             }
-            return modifiedHTML
+#if os(macOS)
+            if webViewController.isFindVisible {
+                EmailFindBar()
+            }
+#endif
+            Group {
+                if let page {
+                    WebView(html: page, documentId: message.remoteId, appearance: emailColorScheme,
+                            inlineImages: inlineImages, controller: webViewController)
+                } else {
+                    Color.clear
+                }
+            }
         }
-        
-        let colorScheme = emailColorScheme == .dark ? "dark" : "light"
-        let backgroundColor = emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"
-        let textColor = emailColorScheme == .dark ? "#ffffff" : "#000000"
-        
-        
-        // Check if HTML already has a complete structure
-        if html.lowercased().contains("<html") {
-            var modifiedHTML = html
-            
-            // If it's a complete HTML document, inject our CSS
-            let cssInjection = """
-                    <style>
-                        html {
-                            color-scheme: \(colorScheme);
-                        }
-                        body {
-                            background-color: \(backgroundColor) !important;
-                            color: \(textColor) !important;
-                        }
-                        * {
-                            color: \(textColor) !important;
-                        }
-                        a {
-                            color: \(appearance == .dark ? "#66b3ff" : "#0066cc") !important;
-                        }
-                    </style>
-                """
-            
-            if let headRange = html.range(of: "</head>", options: .caseInsensitive) {
-                modifiedHTML.insert(contentsOf: cssInjection, at: headRange.lowerBound)
-            } else if let bodyRange = html.range(of: "<body", options: .caseInsensitive) {
-                modifiedHTML.insert(contentsOf: "<head>\(cssInjection)</head>", at: bodyRange.lowerBound)
-            }
-            
-            if let bodyOpenRange = modifiedHTML.range(of: "<body[^>]*>", options: .regularExpression) {
-                modifiedHTML.insert(contentsOf: headerHTML, at: bodyOpenRange.upperBound)
-            }
-            
-            return modifiedHTML;
+        .onAppear { webViewController.hasDocument = true }
+        .onDisappear {
+            webViewController.hasDocument = false
+            webViewController.closeFind()
         }
-        
-        // If it's HTML fragment or no head/body tags, wrap it completely
-        return """
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <meta charset="utf-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                    <style>
-                        html {
-                            color-scheme: \(colorScheme);
-                        }
-                        body {
-                            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-                            background-color: \(backgroundColor);
-                            color: \(textColor);
-                            margin: 0;
-                            padding: 16px;
-                        }
-                        a {
-                            color: \(appearance == .dark ? "#66b3ff" : "#0066cc");
-                        }
-                    </style>
-                </head>
-                <body>
-                    \(headerHTML)
-                    \(html)
-                </body>
-                </html>
-            """
+        .task(id: pageKey) {
+            let hasImages = EmailHTML.hasRemoteImages(emailBody.htmlString)
+            if hasImages {
+                messageDetailController.messageIdsWithRemoteImages.insert(message.remoteId)
+            } else {
+                messageDetailController.messageIdsWithRemoteImages.remove(message.remoteId)
+            }
+            page = EmailHTML.document(html: emailBody.htmlString, text: emailBody.text,
+                                      senderName: message.senderName, senderAddress: message.senderAddress,
+                                      subject: message.subject, dateText: message.createdAtFormatted,
+                                      allowRemoteImages: pageKey.allowImages)
+        }
     }
-    
-    private func messageHeaderHTML() -> String {
-        EmailHTML.header(senderName: message.senderName, senderAddress: message.senderAddress,
-                         subject: message.subject, dateText: message.createdAtFormatted,
-                         isDark: emailColorScheme == .dark)
+
+    private var inlineImages: InlineImageSource {
+        let accountId = message.addressId
+        let store = addressStore
+        return InlineImageSource(attachments: emailBody.attachments.filter { $0.contentType.hasPrefix("image/") }) { attachment in
+            await store.inlineImageData(attachment, accountId: accountId)
+        }
     }
-    
+
     private var emailColorScheme: ColorScheme {
         switch appStore.webViewColorScheme {
         case .dark:
@@ -129,6 +96,56 @@ struct MessageDetailWebView: View {
         }
     }
 }
+
+/// Slim bar above a blocked-image email.
+private struct ImagesBlockedBar: View {
+    var show: () -> Void
+
+    var body: some View {
+        HStack {
+            Label("Images blocked", systemImage: "photo")
+            Spacer()
+            Button("Show", action: show)
+        }
+        .font(.footnote)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+}
+
+#if os(macOS)
+private struct EmailFindBar: View {
+    @EnvironmentObject private var controller: WebViewController
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Find in email", text: $controller.findText)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .onSubmit { controller.find() }
+                .onChange(of: controller.findText) { controller.find() }
+                .onExitCommand { controller.closeFind() }
+            if controller.findNotFound {
+                Text("Not found").font(.caption).foregroundStyle(.secondary)
+            }
+            Button { controller.find(forward: false) } label: { Image(systemName: "chevron.up") }
+                .help("Previous match")
+            Button { controller.find() } label: { Image(systemName: "chevron.down") }
+                .help("Next match")
+            Button("Done") { controller.closeFind() }
+        }
+        // One size for the field and every button.
+        .controlSize(.large)
+        .padding(8)
+        .background(.bar)
+        // A short delay lets the field exist before it takes focus.
+        .onAppear { Task { @MainActor in focused = true } }
+        .onChange(of: controller.findFocusRequest) { focused = true }
+    }
+}
+#endif
 
 //#Preview {
 //    MessageDetailWebView()

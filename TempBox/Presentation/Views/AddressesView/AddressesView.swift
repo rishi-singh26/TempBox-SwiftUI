@@ -9,6 +9,7 @@ import SwiftUI
 
 struct AddressesView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(AddressesViewModel.self) private var addressesViewModel
     @Environment(AppStore.self) private var appStore
 
@@ -59,11 +60,11 @@ struct AddressesView: View {
                 SettingsView()
                     .sheetAppearanceSetup(tint: accentColor)
             }
-            .alert("Error", isPresented: Binding(get: { addressStore.showError },
-                                                 set: { if !$0 { addressStore.clearError() } })) {
+            .alert("Error", isPresented: Binding(get: { windowState.showError },
+                                                 set: { if !$0 { windowState.clearError() } })) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(addressStore.errorMessage ?? "")
+                Text(windowState.errorMessage ?? "")
             }
             .alert("Alert!", isPresented: $addressesViewModel.showDeleteAddressAlert) {
                 Button("Cancel", role: .cancel) {}
@@ -72,7 +73,7 @@ struct AddressesView: View {
                         guard let addressForDeletion = addressesViewModel.selectedAddForDeletion else { return }
                         addressesViewModel.selectedAddForDeletion = nil
                         if let error = await addressStore.deleteAddressFromServer(addressForDeletion) {
-                            addressStore.show(error: "Could not delete the address: \(error)")
+                            windowState.show(error: "Could not delete the address: \(error)")
                         }
                     }
                 }

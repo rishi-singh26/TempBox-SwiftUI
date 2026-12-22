@@ -12,29 +12,7 @@ import Combine
 @Observable
 @MainActor
 final class AddressStore {
-    // MARK: - Navigation state
-    var selectedAddress: Address? {
-        willSet { selectedMessage = nil }
-        didSet {
-            guard let id = selectedAddress?.id, id != KUnifiedInboxId else { return }
-            Task { await environment.realtime.prioritize(id) }
-        }
-    }
-    var selectedMessage: Message? {
-        didSet {
-            if let msg = selectedMessage, !msg.isSeen {
-                Task { await setSeen(true, message: msg) }
-            }
-        }
-    }
-    var showUnifiedInbox: Bool = false
-
     // MARK: - Fetch state
-    var loadingCompleteMessage: Bool = false
-
-    // MARK: - Error / notification
-    var errorMessage: String?
-    var showError: Bool = false
 
     // MARK: - Private
     private let environment: AppEnvironment
@@ -43,6 +21,8 @@ final class AddressStore {
     private var cancellables = Set<AnyCancellable>()
     private var bootstrapTask: Task<Void, Never>?
     private var isSceneActive = true
+    /// Open windows, so a removal can be cleared from all of them.
+    @ObservationIgnored private let windows = NSHashTable<WindowState>.weakObjects()
 
     // MARK: - Init
 
@@ -58,6 +38,30 @@ final class AddressStore {
                 Task { await self?.updateRealtime() }
             }
             .store(in: &cancellables)
+    }
+
+    // MARK: - Windows
+
+    func register(_ window: WindowState) {
+        windows.add(window)
+    }
+
+    func prioritize(addressId: String) {
+        Task { await environment.realtime.prioritize(addressId) }
+    }
+
+    func markSeen(_ message: Message) {
+        Task { await setSeen(true, message: message) }
+    }
+
+    func address(id: String) -> Address? {
+        var descriptor = FetchDescriptor<Address>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? environment.container.mainContext.fetch(descriptor).first
+    }
+
+    private func forgetAddress(id: String) {
+        windows.allObjects.forEach { $0.addressWasRemoved(id: id) }
     }
 
     // MARK: - Lifecycle
@@ -115,15 +119,9 @@ final class AddressStore {
     }
 
     /// Downloads the body of a message unless it is already stored.
-    func fetchCompleteMessage(of message: Message) async {
+    func fetchCompleteMessage(of message: Message) async throws {
         guard !message.isRemovedFromRemote else { return }
-        loadingCompleteMessage = true
-        defer { loadingCompleteMessage = false }
-        do {
-            try await environment.sync.ensureBody(remoteId: message.remoteId, accountId: message.addressId)
-        } catch {
-            print("AddressStore.fetchCompleteMessage error: \(error.localizedDescription)")
-        }
+        try await environment.sync.ensureBody(remoteId: message.remoteId, accountId: message.addressId)
     }
 
     // MARK: - Server accounts
@@ -167,6 +165,7 @@ final class AddressStore {
     }
 
     func deleteAddress(_ address: Address) async {
+        forgetAddress(id: address.id)
         addressService.deleteAddress(address)
     }
 
@@ -175,12 +174,12 @@ final class AddressStore {
     func deleteAddressFromServer(_ address: Address) async -> String? {
         let id = address.id
         let error = await addressService.deleteAddressFromServer(address)
-        if error == nil { clearSelectedMessage(ofAddress: id) }
+        if error == nil { forgetAddress(id: id) }
         return error
     }
 
     func permanentlyDelete(_ address: Address) async {
-        clearSelectedMessage(ofAddress: address.id)
+        forgetAddress(id: address.id)
         addressService.permanentlyDelete(address)
     }
 
@@ -188,16 +187,11 @@ final class AddressStore {
         await addressService.toggleArchiveStatus(address)
     }
 
-    /// Its cached messages are about to be removed; a view must not keep holding one.
-    private func clearSelectedMessage(ofAddress id: String) {
-        if selectedMessage?.addressId == id { selectedMessage = nil }
-    }
-
     // MARK: - Message Mutations
 
     func deleteMessage(message: Message) async {
         let (id, accountId, removed) = (message.remoteId, message.addressId, message.isRemovedFromRemote)
-        if selectedMessage?.remoteId == id { selectedMessage = nil }
+        windows.allObjects.forEach { $0.messageWasRemoved(remoteId: id) }
         await environment.actions.delete(remoteId: id, accountId: accountId, removedFromRemote: removed)
     }
 
@@ -224,6 +218,11 @@ final class AddressStore {
             print("AddressStore.downloadMessageResource error: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// A picture shown inside an email. Nothing is written to disk.
+    func inlineImageData(_ attachment: AttachmentInfo, accountId: String) async -> Data? {
+        try? await environment.client.download(path: attachment.downloadPath, accountId: accountId)
     }
 
     /// Downloads an attachment into the temporary directory.
@@ -253,26 +252,5 @@ final class AddressStore {
         let descriptor = FetchDescriptor<Address>(predicate: #Predicate { $0.id == id })
         let addresses = (try? environment.container.mainContext.fetch(descriptor)) ?? []
         return addresses.contains(where: \.blocksRemoteImages)
-    }
-
-    func updateMessageSelection(message: Message?) async {
-        guard let message else { return }
-        let id = message.addressId
-        var descriptor = FetchDescriptor<Address>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        if let address = try? environment.container.mainContext.fetch(descriptor).first {
-            selectedAddress = address
-            selectedMessage = message
-        }
-    }
-
-    func show(error message: String) {
-        errorMessage = message
-        showError = true
-    }
-
-    func clearError() {
-        errorMessage = nil
-        showError = false
     }
 }

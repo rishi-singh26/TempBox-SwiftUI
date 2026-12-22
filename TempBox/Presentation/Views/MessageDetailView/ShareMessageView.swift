@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ShareMessageView: View {
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessageDetailViewModel.self) private var messageDetailController
     @EnvironmentObject private var webViewController: WebViewController
 
@@ -27,7 +28,7 @@ struct ShareMessageView: View {
         .onDisappear(perform: messageDetailController.resetMessageData)
         .background(content: {
             if messageDetailController.showEMLExporter {
-                EmptyView()
+                Color.clear
                     .foregroundStyle(.background)
                     .fileExporter(
                         isPresented: $messageDetailController.showEMLExporter,
@@ -39,7 +40,7 @@ struct ShareMessageView: View {
                     }
             }
             if messageDetailController.showPDFExporter {
-                EmptyView()
+                Color.clear
                     .fileExporter(
                         isPresented: $messageDetailController.showPDFExporter,
                         document: MyFileDocument(data: messageDetailController.messagePDFData),
@@ -65,7 +66,7 @@ struct ShareMessageView: View {
                     }
                     .help("Save as a email file")
                     .buttonStyle(.plain)
-                    .disabled(messageDetailController.isLoadingMessageData)
+                    .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messageEMLData.isEmpty)
                     
                     ShareLink(item: messageDetailController.messageEMLURL ?? URL.temporaryDirectory) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -82,7 +83,7 @@ struct ShareMessageView: View {
                     }
                     .help("Save as a pdf file")
                     .buttonStyle(.plain)
-                    .disabled(messageDetailController.isLoadingMessageData)
+                    .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messagePDFData.isEmpty)
                     
                     ShareLink(item: messageDetailController.messagePDFURL ?? URL.temporaryDirectory) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -138,7 +139,7 @@ struct ShareMessageView: View {
                             Text("Save .eml file")
                         }
                         .help("Save as a email file")
-                        .disabled(messageDetailController.isLoadingMessageData)
+                        .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messageEMLData.isEmpty)
                     }
                     Divider()
                     HStack {
@@ -162,7 +163,7 @@ struct ShareMessageView: View {
                             Text("Save .pdf file")
                         }
                         .help("Save as a pdf file")
-                        .disabled(messageDetailController.isLoadingMessageData)
+                        .disabled(messageDetailController.isLoadingMessageData || messageDetailController.messagePDFData.isEmpty)
                     }
                     Divider()
                     HStack {
@@ -191,7 +192,7 @@ struct ShareMessageView: View {
     
     private func getMessageData() {
         Task {
-            if let message = addressStore.selectedMessage {
+            if let message = windowState.selectedMessage {
                 messageDetailController.isLoadingMessageData = true
                 defer { messageDetailController.isLoadingMessageData = false }
 
@@ -227,7 +228,7 @@ struct ShareMessageView: View {
 
     private func getFileNameFrom(ext: String) -> String {
         // The subject is sender-controlled: keep it a plain file name.
-        "\((addressStore.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
+        "\((windowState.selectedMessage?.subject ?? "").sanitizedFileName())\(ext)"
     }
 }
 

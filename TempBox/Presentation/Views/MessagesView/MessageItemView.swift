@@ -11,6 +11,7 @@ struct MessageItemView: View {
     @Environment(\.colorScheme) var colorScheme
 
     @Environment(AddressStore.self) private var addressStore
+    @Environment(WindowState.self) private var windowState
     @Environment(MessagesViewModel.self) var controller
     @Environment(AppStore.self) private var appStore
 
@@ -24,8 +25,8 @@ struct MessageItemView: View {
         Group {
 #if os(iOS)
             Button {
-                addressStore.selectedMessage = message
-                appStore.path.append(message)
+                windowState.selectedMessage = message
+                windowState.path.append(message)
             } label: {
                 MessageTileBuilder()
             }

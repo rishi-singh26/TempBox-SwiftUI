@@ -14,9 +14,6 @@ final class AppStore {
     let LoadRemoteImagesKey = "loadRemoteImages"
     let SeenOnBoardingViewKey = "seenOnBoardingView2.0.7"
     let SeenDisclaimerViewKey = "seenDisclaimerView2.0.7"
-    // MARK: - Navigation (iPhone only)
-    var path = NavigationPath()
-
     // MARK: - Theme
     var selectedAccentColorData: AccentColorData {
         didSet { self.saveAccentColorData(selectedAccentColorData) }
