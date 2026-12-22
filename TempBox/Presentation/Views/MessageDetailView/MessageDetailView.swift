@@ -61,6 +61,13 @@ struct MessageDetailView: View {
 #if os(iOS)
         .navigationTitle(message.subject)
         .navigationBarTitleDisplayMode(.inline)
+        // Emails opened with the previous/next buttons count as read once they stay open. A quick
+        // tap to the next email cancels this, so skipped emails stay unread.
+        .task(id: message.remoteId) {
+            try? await Task.sleep(for: WindowState.neighborReadDelay)
+            guard !Task.isCancelled else { return }
+            windowState.markSeenIfStillOpen(remoteId: message.remoteId)
+        }
         .toolbar(content: {
             ToolbarItemGroup {
                 if let selectedMessage = windowState.selectedMessage,
@@ -103,6 +110,7 @@ struct MessageDetailView: View {
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
+                MessageNavigationButtons(message: message)
                 Spacer()
                 Button("Find in Email", systemImage: "magnifyingglass") {
                     webViewController.showFind()
@@ -126,6 +134,76 @@ struct MessageDetailView: View {
         }
     }
 }
+
+#if os(iOS)
+/// Previous (newer) and next (older) email of the list the user came from.
+private struct MessageNavigationButtons: View {
+    @Environment(WindowState.self) private var windowState
+    @Environment(MessagesViewModel.self) private var messagesViewModel
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(filter: #Predicate<Address> { !$0.isArchived && !$0.isDeleted })
+    private var addresses: [Address]
+    @Query private var mailboxStates: [MailboxState]
+
+    let message: Message
+
+    /// What the disabled state depends on. The lookup runs again only when one of these changes,
+    /// not on every database write (sync, read marks).
+    private struct LookupKey: Hashable {
+        let remoteId: String
+        let receivedAt: Date
+        let accountIds: [String]
+        let search: String
+        /// A new or removed email can add or remove a neighbor.
+        let totalCount: Int
+    }
+
+    @State private var hasPrevious = false
+    @State private var hasNext = false
+
+    private var lookupKey: LookupKey {
+        let ids = accountIds(for: message)
+        return LookupKey(remoteId: message.remoteId, receivedAt: message.receivedAt, accountIds: ids,
+                         search: messagesViewModel.debouncedSearchText,
+                         totalCount: mailboxStates.filter { ids.contains($0.addressId) }.reduce(0) { $0 + $1.totalCount })
+    }
+
+    var body: some View {
+        Group {
+            Button("Previous Email", systemImage: "chevron.up") { step(.previous) }
+                .disabled(!hasPrevious)
+                .help("Show the previous email")
+            Button("Next Email", systemImage: "chevron.down") { step(.next) }
+                .disabled(!hasNext)
+                .help("Show the next email")
+        }
+        .labelStyle(.iconOnly)
+        .task(id: lookupKey) {
+            hasPrevious = neighbor(of: message, .previous) != nil
+            hasNext = neighbor(of: message, .next) != nil
+        }
+    }
+
+    private func accountIds(for message: Message) -> [String] {
+        windowState.showUnifiedInbox ? addresses.map(\.id) : [message.addressId]
+    }
+
+    private func neighbor(of message: Message, _ direction: MessageListQuery.Direction) -> Message? {
+        MessageListQuery.neighborMessage(
+            of: message, direction: direction, accountIds: accountIds(for: message),
+            search: messagesViewModel.debouncedSearchText, in: modelContext)
+    }
+
+    /// Starts from the email that is selected right now, not the one drawn last, so two quick
+    /// taps move two emails. The view of the skipped email is gone, which cancels its loading.
+    private func step(_ direction: MessageListQuery.Direction) {
+        guard let current = windowState.selectedMessage,
+              let target = neighbor(of: current, direction) else { return }
+        windowState.selectNeighbor(target)
+    }
+}
+#endif
 
 /// The only part of the detail screen that loads the message body.
 private struct MessageContentView: View {

@@ -58,6 +58,7 @@ User actions → AddressStore → MailActions (optimistic, rolls back) / Address
 - **Mac:** `NavigationSplitView` (3-column)
 - Platform-specific UI uses `#if os(iOS)` / `#if os(macOS)` throughout
 - Message lists use `PagedMessagesList` (database filter/sort, 100 per page)
+- `MessageListQuery` defines the list (filter; sort `receivedAt` desc, then `remoteId`) for `PagedMessagesList` and the iOS detail bottom bar chevrons (previous = newer, next = older). Live queries only drive the disabled state; a tap looks up the neighbor fresh (`neighborMessage`) and selects it with `WindowState.selectNeighbor`, which marks it read only after it stayed open (`neighborReadDelay`), so emails skipped by quick taps stay unread.
 - A special `Address` with `id == KUnifiedInboxId` represents the unified inbox view (all addresses aggregated)
 
 ### View Organization
