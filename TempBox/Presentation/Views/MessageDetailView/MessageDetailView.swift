@@ -49,14 +49,17 @@ struct MessageDetailView: View {
         .sheet(isPresented: $messageDetailController.showMessageInfoSheet, content: {
             MessageInfoView(message: message)
                 .sheetAppearanceSetup(tint: accentColor)
+                .presentationDetents([.fraction(0.45), .large])
         })
         .sheet(isPresented: $messageDetailController.showAttachmentsSheet, content: {
             AttachemntListView(message: message)
                 .sheetAppearanceSetup(tint: accentColor)
+                .presentationDetents([.medium, .large])
         })
         .sheet(isPresented: $messageDetailController.showShareEmailSheet, content: {
             ShareMessageView()
                 .sheetAppearanceSetup(tint: accentColor)
+                .presentationDetents([.medium, .large])
         })
 #if os(iOS)
         .navigationTitle(message.subject)
