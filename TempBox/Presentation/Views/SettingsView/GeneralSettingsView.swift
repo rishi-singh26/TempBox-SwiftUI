@@ -83,7 +83,7 @@ struct GeneralSettingsView: View {
         .formStyle(.grouped)
 #endif
         .sheet(item: $availableUpdate) { info in
-            AppUpdateView(appInfo: info, forcedUpdate: false)
+            AppUpdateView(appInfo: info)
         }
         .alert(item: $updateAlert) { alert in
             switch alert {

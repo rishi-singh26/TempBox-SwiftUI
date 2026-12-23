@@ -91,15 +91,34 @@ final class VersionCheckServiceTests: XCTestCase {
         guard case .upToDate = await sut.check(.automatic) else { return XCTFail("after interval") }
     }
 
-    func testPromptsOncePerLaunch() async {
+    func testPromptsOncePerLaunchOnceMarkedPrompted() async {
         stubListing()
         let sut = makeSUT()
         let o3 = await sut.check(.automatic)
         XCTAssertNotNil(version(o3))
+        sut.markPrompted()
         clock.addTimeInterval(VersionCheckService.checkInterval + 1)
         guard case .skipped = await sut.check(.automatic) else { return XCTFail() }
         let o4 = await sut.check(.manual)
         XCTAssertNotNil(version(o4))
+    }
+
+    func testPromptThatWasNotShownIsOfferedAgain() async {
+        stubListing()
+        let sut = makeSUT()
+        let first = await sut.check(.automatic)
+        XCTAssertNotNil(version(first))
+        clock.addTimeInterval(VersionCheckService.checkInterval + 1)
+        let second = await sut.check(.automatic)
+        XCTAssertNotNil(version(second))
+    }
+
+    func testMarkPromptedDoesNotAffectManualChecks() async {
+        stubListing()
+        let sut = makeSUT()
+        sut.markPrompted()
+        let outcome = await sut.check(.manual)
+        XCTAssertNotNil(version(outcome))
     }
 
     func testSnoozeAppliesToAutomaticOnlyAndExpires() async {

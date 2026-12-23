@@ -9,7 +9,8 @@ import SwiftUI
 
 struct AppUpdateView: View {
     var appInfo: VersionCheckService.ReturnResult
-    var forcedUpdate: Bool
+    /// Called when the user taps Update, before the sheet closes.
+    var onUpdate: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -49,23 +50,20 @@ struct AppUpdateView: View {
                     }
                 }
 
-                if !forcedUpdate {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Text("No Thanks!")
-                            .fontWeight(.medium)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                    }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("No Thanks!")
+                        .fontWeight(.medium)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
                 }
             }
         }
         .fontDesign(.rounded)
         .padding(.horizontal, 20)
         .padding(.bottom, isiOS26 ? 10 : 0)
-        .presentationDetents(forcedUpdate ? [.height(340)] : [.height(390)])
-        .interactiveDismissDisabled(forcedUpdate)
+        .presentationDetents([.height(390)])
         .scrollContentBackground(.hidden)
         .ignoresSafeArea(.all, edges: isiOS26 ? .all : [])
     }
@@ -85,12 +83,10 @@ struct AppUpdateView: View {
     }
 
     private func update() {
+        onUpdate?()
         if let appURL = URL(string: appInfo.appURL) {
             openURL(appURL)
         }
-
-        if !forcedUpdate {
-            dismiss()
-        }
+        dismiss()
     }
 }

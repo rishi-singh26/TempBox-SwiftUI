@@ -96,7 +96,6 @@ final class VersionCheckService {
             }
             if trigger == .automatic, isSnoozed(version: listing.version) { return .skipped }
 
-            promptedThisLaunch = true
             return .updateAvailable(ReturnResult(currentVersion: currentVersion,
                                                  availableVersion: listing.version,
                                                  releaseNotes: listing.releaseNotes,
@@ -110,6 +109,12 @@ final class VersionCheckService {
             logger.error("Lookup failed: \(error.localizedDescription, privacy: .public)")
             return .failed
         }
+    }
+
+    /// Call once the update prompt is actually on screen. Automatic checks then stay quiet until
+    /// the next launch. Not done in `check`, so a prompt that could not be shown is tried again.
+    func markPrompted() {
+        promptedThisLaunch = true
     }
 
     /// Hides this version from automatic checks for `snoozeInterval`.
