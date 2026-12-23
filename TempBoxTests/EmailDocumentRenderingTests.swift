@@ -43,13 +43,18 @@ final class EmailDocumentRenderingTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func render(html: String? = nil, text: String? = nil) async throws {
+    private func render(html: String? = nil, text: String? = nil,
+                        layout: EmailHTML.Layout = .desktop) async throws {
         coordinator.load(EmailHTML.document(html: html, text: text, senderName: "Alice Smith",
                                             senderAddress: "alice@test.io", subject: "Quarterly report",
-                                            dateText: "Today", allowRemoteImages: false), in: webView)
+                                            dateText: "Today", allowRemoteImages: false, layout: layout), in: webView)
         let finished = await waitUntil { !self.webView.isLoading }
         XCTAssertTrue(finished)
         try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private func rawJS(_ script: String) async throws -> Any? {
+        try await webView.evaluateJavaScript(script)
     }
 
     private func js(_ script: String) async throws -> String {
@@ -128,6 +133,75 @@ final class EmailDocumentRenderingTests: XCTestCase {
         let top = try await js("document.querySelector('tempbox-header').getBoundingClientRect().top")
         XCTAssertEqual(Double(top) ?? 99, 0, accuracy: 0.5)
         try await assertHeaderShows("while scrolled")
+    }
+
+    // MARK: mobile layout
+
+    func testMobileHeaderScrollsAwayWithTheEmail() async throws {
+        try await render(html: "<p>top</p><div style=\"height:3000px\">tall</div><p>end</p>", layout: .mobile)
+        try await assertHeaderShows("at rest")
+        let restTop = Double(try await js("document.querySelector('tempbox-header').getBoundingClientRect().top")) ?? 0
+        _ = try await js("window.scrollTo(0, 800); 1")
+        let top = try await js("document.querySelector('tempbox-header').getBoundingClientRect().top")
+        XCTAssertEqual(Double(top) ?? 0, restTop - 800, accuracy: 0.5)
+        let position = try await js("getComputedStyle(document.querySelector('tempbox-header')).position")
+        XCTAssertEqual(position, "static")
+    }
+
+    func testMobileHeaderShowsForEveryKindOfEmail() async throws {
+        for (label, html, text): (String, String?, String?) in [
+            ("plain text", nil, "body"), ("fragment", "<p>x</p>", nil),
+            ("styled", "<div style=\"color:red\">x</div>", nil), ("empty", "", nil)] {
+            try await render(html: html, text: text, layout: .mobile)
+            try await assertHeaderShows(label)
+        }
+    }
+
+    func testMobileHeaderSurvivesHostileEmailCSS() async throws {
+        try await render(html: "<style>tempbox-header, .subject { display: none !important; }</style><p>x</p>", layout: .mobile)
+        try await assertHeaderShows("hostile CSS")
+    }
+
+    // MARK: subject measuring
+
+    func testMeasureScriptReturnsTheHeaderBottom() async throws {
+        try await render(html: "<p>x</p>", layout: .mobile)
+        let result = try await rawJS(SubjectTitle.measureScript)
+        let bottom = try XCTUnwrap(SubjectTitle.bottom(from: result))
+        let subjectBottom = try await js("\(subject).getBoundingClientRect().bottom")
+        // The header ends just under the subject line.
+        XCTAssertGreaterThanOrEqual(Double(bottom), Double(subjectBottom) ?? .infinity)
+        XCTAssertLessThan(Double(bottom) - (Double(subjectBottom) ?? 0), 40)
+    }
+
+    func testMeasureScriptIsIndependentOfScrollPosition() async throws {
+        try await render(html: "<div style=\"height:3000px\">tall</div>", layout: .mobile)
+        let before = try await rawJS(SubjectTitle.measureScript)
+        _ = try await js("window.scrollTo(0, 900); 1")
+        let after = try await rawJS(SubjectTitle.measureScript)
+        XCTAssertEqual(try XCTUnwrap(SubjectTitle.bottom(from: before)),
+                       try XCTUnwrap(SubjectTitle.bottom(from: after)), accuracy: 0.5)
+    }
+
+    func testMeasureScriptReturnsNothingWithoutAHeader() async throws {
+        webView.loadHTMLString("<html><body>no header</body></html>", baseURL: nil)
+        _ = await waitUntil { !self.webView.isLoading }
+        let result = try await rawJS(SubjectTitle.measureScript)
+        XCTAssertNil(SubjectTitle.bottom(from: result))
+    }
+
+    func testMeasureScriptGrowsWithALongSubject() async throws {
+        func bottom(subject: String) async throws -> CGFloat {
+            coordinator.load(EmailHTML.document(html: "<p>x</p>", text: nil, senderName: "A", senderAddress: "a@b.c",
+                                                subject: subject, dateText: "Today", allowRemoteImages: false,
+                                                layout: .mobile), in: webView)
+            _ = await waitUntil { !self.webView.isLoading }
+            let result = try await rawJS(SubjectTitle.measureScript)
+            return try XCTUnwrap(SubjectTitle.bottom(from: result))
+        }
+        let short = try await bottom(subject: "Hi")
+        let long = try await bottom(subject: String(repeating: "Very long subject ", count: 20))
+        XCTAssertGreaterThan(long, short + 20)
     }
 
     func testReloadingTheSameEmailKeepsTheScrollPosition() async throws {

@@ -41,6 +41,37 @@ final class WindowStateTests: XCTestCase {
         XCTAssertTrue(done)
     }
 
+    func testSelectNeighbor_doesNotMarkReadUntilConfirmed() async throws {
+        let sut = WindowState(store: store)
+        let message = try await addMessage(seen: false)
+        sut.selectNeighbor(message)
+        XCTAssertEqual(sut.selectedMessage?.remoteId, message.remoteId)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(server.count("PATCH"), 0, "A message passed by quick taps stays unread")
+        XCTAssertFalse(storedMessages().first?.isSeen ?? true)
+
+        sut.markSeenIfStillOpen(remoteId: message.remoteId)
+        let done = await waitUntil { self.storedMessages().first?.isSeen == true && self.server.count("PATCH") == 1 }
+        XCTAssertTrue(done)
+    }
+
+    func testMarkSeenIfStillOpen_ignoresAnotherMessage() async throws {
+        let sut = WindowState(store: store)
+        sut.selectNeighbor(try await addMessage(seen: false))
+        sut.markSeenIfStillOpen(remoteId: "someone-else")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(server.count("PATCH"), 0)
+    }
+
+    func testSelectNeighbor_doesNotAffectLaterSelections() async throws {
+        let sut = WindowState(store: store)
+        sut.selectNeighbor(try await addMessage(seen: true))
+        sut.selectedMessage = nil
+        sut.selectedMessage = try await addMessage(seen: false)
+        let done = await waitUntil { self.server.count("PATCH") == 1 }
+        XCTAssertTrue(done, "A normal selection still marks the message read at once")
+    }
+
     func testChangingAddress_clearsMessage() async throws {
         let sut = WindowState(store: store)
         sut.selectedMessage = try await addMessage()

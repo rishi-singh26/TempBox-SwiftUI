@@ -9,13 +9,7 @@ import SwiftUI
 import SwiftData
 
 struct MessageDetailView: View {
-    @Environment(AddressStore.self) private var addressStore
     @Environment(WindowState.self) private var windowState
-    @Environment(MessageDetailViewModel.self) private var messageDetailController
-    @Environment(AppStore.self) private var appStore
-    @EnvironmentObject private var webViewController: WebViewController
-
-    @Environment(\.colorScheme) var colorScheme
 
     var body: some View {
         if windowState.selectedAddress != nil, let safeMessage = windowState.selectedMessage {
@@ -35,100 +29,58 @@ struct MessageDetailView: View {
 
     @ViewBuilder
     private func MessageViewBuilder(message: Message) -> some View {
-        @Bindable var messageDetailController = messageDetailController
-        @Bindable var appStore = appStore
-        let accentColor = appStore.accentColor(colorScheme: colorScheme)
-        VStack(alignment: .leading, spacing: 0) {
-            MessageContentView(message: message)
-                .id(message.remoteId)
-        }
-        .background(Color(hex: emailColorScheme == .dark ? "#1a1a1a" : "#ffffff"))
-        // "Show Images" lasts only while this email stays open.
-        .onChange(of: message.remoteId) { messageDetailController.imagesShownForMessageId = nil }
-        .onDisappear { messageDetailController.imagesShownForMessageId = nil }
-        .sheet(isPresented: $messageDetailController.showMessageInfoSheet, content: {
-            MessageInfoView(message: message)
-                .sheetAppearanceSetup(tint: accentColor)
-        })
-        .sheet(isPresented: $messageDetailController.showAttachmentsSheet, content: {
-            AttachemntListView(message: message)
-                .sheetAppearanceSetup(tint: accentColor)
-        })
-        .sheet(isPresented: $messageDetailController.showShareEmailSheet, content: {
-            ShareMessageView()
-                .sheetAppearanceSetup(tint: accentColor)
-        })
 #if os(iOS)
-        .navigationTitle(message.subject)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(content: {
-            ToolbarItemGroup {
-                if let selectedMessage = windowState.selectedMessage,
-                   selectedMessage.id == message.id,
-                   selectedMessage.hasAttachments {
-                    Button("Show attachments", systemImage: "paperclip") {
-                        messageDetailController.showAttachmentsSheet = true
-                    }
-                    .help("Show attachments list")
-                }
-                Menu {
-                    Picker("Email appearance", selection: $appStore.webViewAppearence) {
-                        Label(WebViewColorScheme.light.displayName, systemImage: "sun.max")
-                            .tag(WebViewColorScheme.light.rawValue)
-                        Label(WebViewColorScheme.dark.displayName, systemImage: "moon.stars")
-                            .tag(WebViewColorScheme.dark.rawValue)
-                        Label(WebViewColorScheme.system.displayName, systemImage: "iphone.gen2")
-                            .tag(WebViewColorScheme.system.rawValue)
-                    }
-                    .pickerStyle(.inline)
-                    Divider()
-                    if messageDetailController.canShowImages(
-                        for: message, global: appStore.loadRemoteImages, store: addressStore) {
-                        Button("Show Images", systemImage: "photo") {
-                            messageDetailController.imagesShownForMessageId = message.remoteId
-                        }
-                        .help("Show images in this email")
-                    }
-                    Button("Message Information", systemImage: "info") {
-                        messageDetailController.showMessageInfoSheet = true
-                    }
-                    .help("Show message information")
-                    Divider()
-                    Button("Share", systemImage: "square.and.arrow.up") {
-                        messageDetailController.showShareEmailSheet = true
-                    }
-                    .help("Share email")
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-            }
-            ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                Button("Find in Email", systemImage: "magnifyingglass") {
-                    webViewController.showFind()
-                }
-                .help("Find text in this email")
-            }
-        })
-        // Only when the user chose a theme; pinning the system one would ignore later system changes.
-        .preferredColorScheme(appStore.webViewColorScheme == .system ? nil : emailColorScheme)
+        MessageDetailIOS(message: message)
+#else
+        MessageDetailMac(message: message)
 #endif
     }
+}
 
-    private var emailColorScheme: ColorScheme {
-        switch appStore.webViewColorScheme {
-        case .dark:
-            return .dark
-        case .light:
-            return .light
-        case .system:
-            return colorScheme
-        }
+/// Email theme the user chose; `system` follows the environment.
+func emailColorScheme(for appStore: AppStore, system: ColorScheme) -> ColorScheme {
+    switch appStore.webViewColorScheme {
+    case .dark: return .dark
+    case .light: return .light
+    case .system: return system
+    }
+}
+
+/// What both platforms share: the email's background and the three sheets.
+struct MessageDetailChrome: ViewModifier {
+    @Environment(MessageDetailViewModel.self) private var messageDetailController
+    @Environment(AppStore.self) private var appStore
+    @Environment(\.colorScheme) private var colorScheme
+    let message: Message
+
+    func body(content: Content) -> some View {
+        @Bindable var messageDetailController = messageDetailController
+        let accentColor = appStore.accentColor(colorScheme: colorScheme)
+        content
+            .background(Color(hex: emailColorScheme(for: appStore, system: colorScheme) == .dark ? "#1a1a1a" : "#ffffff"))
+            // "Show Images" lasts only while this email stays open.
+            .onChange(of: message.remoteId) { messageDetailController.imagesShownForMessageId = nil }
+            .onDisappear { messageDetailController.imagesShownForMessageId = nil }
+            .sheet(isPresented: $messageDetailController.showMessageInfoSheet, content: {
+                MessageInfoView(message: message)
+                    .sheetAppearanceSetup(tint: accentColor)
+                    .presentationDetents([.fraction(0.45), .large])
+            })
+            .sheet(isPresented: $messageDetailController.showAttachmentsSheet, content: {
+                AttachemntListView(message: message)
+                    .sheetAppearanceSetup(tint: accentColor)
+                    .presentationDetents([.medium, .large])
+            })
+            .sheet(isPresented: $messageDetailController.showShareEmailSheet, content: {
+                ShareMessageView()
+                    .sheetAppearanceSetup(tint: accentColor)
+                    .presentationDetents([.medium, .large])
+            })
     }
 }
 
 /// The only part of the detail screen that loads the message body.
-private struct MessageContentView: View {
+struct MessageContentView: View {
     @Environment(AddressStore.self) private var addressStore
     @Environment(\.isNetworkConnected) private var isNetworkConnected
 

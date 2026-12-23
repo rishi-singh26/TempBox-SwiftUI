@@ -37,6 +37,55 @@ final class AppStoreTests: XCTestCase {
     @MainActor private var onboardingKey: String { makeSUT().SeenOnBoardingViewKey }
     @MainActor private var disclaimerKey: String { makeSUT().SeenDisclaimerViewKey }
 
+    @MainActor
+    func testCheckForUpdatesAutomaticallyDefaultsOnAndPersists() {
+        let sut = makeSUT()
+        XCTAssertTrue(sut.checkForUpdatesAutomatically)
+        sut.checkForUpdatesAutomatically = false
+        XCTAssertFalse(defaults.bool(forKey: "checkForUpdatesAutomatically"))
+        XCTAssertFalse(makeSUT().checkForUpdatesAutomatically)
+    }
+
+    @MainActor
+    func testResetAllDefaultsRestoresFirstLaunchState() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        sut.showImagesBlockedBanner = false
+        sut.checkForUpdatesAutomatically = false
+        sut.webViewAppearence = WebViewColorScheme.dark.rawValue
+        sut.selectedAccentColorData = AppStore.defaultAccentColors[1]
+        sut.hideOnboardingSheet()
+        defaults.set("2027.2", forKey: "versionCheck.snoozedVersion")
+        defaults.set(true, forKey: "hasTippedSmall")
+
+        sut.resetAllDefaults()
+
+        XCTAssertFalse(sut.loadRemoteImages)
+        XCTAssertTrue(sut.showImagesBlockedBanner)
+        XCTAssertTrue(sut.checkForUpdatesAutomatically)
+        XCTAssertEqual(sut.webViewAppearence, WebViewColorScheme.system.rawValue)
+        XCTAssertEqual(sut.selectedAccentColorData.id, AppStore.defaultAccentColors[0].id)
+        for key in ["loadRemoteImages", "showImagesBlockedBanner", "checkForUpdatesAutomatically", "webViewAppearence",
+                    "accentColorData", "seenOnBoardingView2.0.7", "versionCheck.snoozedVersion"] {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+        XCTAssertTrue(defaults.bool(forKey: "hasTippedSmall"), "tip flags are not part of Reset All")
+        // A new store reads the same first-launch values.
+        let fresh = makeSUT()
+        XCTAssertTrue(fresh.showImagesBlockedBanner)
+        XCTAssertEqual(fresh.selectedAccentColorData.id, AppStore.defaultAccentColors[0].id)
+    }
+
+    @MainActor
+    func testResetOneGroupLeavesOthers() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        sut.checkForUpdatesAutomatically = false
+        sut.resetDefaults(.emails)
+        XCTAssertFalse(sut.loadRemoteImages)
+        XCTAssertFalse(sut.checkForUpdatesAutomatically)
+    }
+
     // MARK: - Init defaults
 
     @MainActor
@@ -82,6 +131,39 @@ final class AppStoreTests: XCTestCase {
         sut.webViewAppearence = WebViewColorScheme.dark.rawValue
         sut.loadRemoteImages = true
         XCTAssertEqual(makeSUT().webViewAppearence, WebViewColorScheme.dark.rawValue)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_isOnByDefault() {
+        XCTAssertTrue(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_restoredFromDefaults() {
+        defaults.set(false, forKey: "showImagesBlockedBanner")
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_changeIsPersisted() {
+        let sut = makeSUT()
+        sut.showImagesBlockedBanner = false
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
+        sut.showImagesBlockedBanner = true
+        XCTAssertTrue(makeSUT().showImagesBlockedBanner)
+    }
+
+    @MainActor
+    func testShowImagesBlockedBanner_doesNotAffectLoadRemoteImages() {
+        let sut = makeSUT()
+        sut.loadRemoteImages = true
+        sut.showImagesBlockedBanner = false
+        let reloaded = makeSUT()
+        XCTAssertTrue(reloaded.loadRemoteImages)
+        XCTAssertFalse(reloaded.showImagesBlockedBanner)
+        sut.loadRemoteImages = false
+        XCTAssertFalse(makeSUT().loadRemoteImages)
+        XCTAssertFalse(makeSUT().showImagesBlockedBanner)
     }
 
     @MainActor

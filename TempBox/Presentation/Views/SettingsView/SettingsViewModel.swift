@@ -19,6 +19,9 @@ enum SettingPage {
     case archive
     case aboutPage
     case folders
+#if DEBUG
+    case developer
+#endif
 }
 
 @Observable
