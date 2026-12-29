@@ -37,8 +37,22 @@ class AddAddressViewModel {
     }
 
     // MARK: - Domain variables
-    var domains = [DomainDTO]()
-    var selectedDomain = DomainDTO(id: "", domain: "", isActive: false, isPrivate: false)
+    private static let noSelectedDomain = DomainDTO(id: "", domain: "", isActive: false, isPrivate: false)
+
+    private(set) var domains = [DomainDTO]()
+    var selectedDomain = AddAddressViewModel.noSelectedDomain
+    /// Why there is no domain to pick. Kept while retrying, so the banner stays in place.
+    private(set) var domainsError: String?
+    private(set) var isLoadingDomains = false
+
+    /// Only new addresses need a domain.
+    var domainBannerMessage: String? {
+        selectedAuthMode == .create ? domainsError : nil
+    }
+
+    var canSubmit: Bool {
+        selectedAuthMode == .login || !domains.isEmpty
+    }
 
     // MARK: - Error Alert variables
     var errorMessage = ""
@@ -77,13 +91,23 @@ class AddAddressViewModel {
     }
 
     func loadDomains(using store: AddressStore) async {
+        guard !isLoadingDomains else { return }
+        isLoadingDomains = true
+        defer { isLoadingDomains = false }
+
         do {
-            domains = try await store.fetchDomains()
-            if !domains.isEmpty {
-                self.selectedDomain = domains[0]
+            let usable = try await store.fetchDomains().filter { $0.isActive && !$0.isPrivate }
+            withAnimation {
+                domains = usable
+                selectedDomain = usable.first { $0.id == selectedDomain.id } ?? usable.first ?? Self.noSelectedDomain
+                domainsError = usable.isEmpty ? MailTMError.noDomains.localizedDescription : nil
             }
         } catch {
-            showError(with: error.localizedDescription)
+            // A closed sheet cancels the request; that is not a failure to report.
+            guard !Task.isCancelled else { return }
+            withAnimation {
+                domainsError = "Couldn't load domains. \(error.localizedDescription)"
+            }
         }
     }
 

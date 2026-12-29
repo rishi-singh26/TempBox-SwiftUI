@@ -44,7 +44,7 @@ final class AddressService: AddressServiceProtocol {
 
     func registerRandom() async throws -> (AccountDTO, String, password: String) {
         guard let domain = try await fetchDomains().first(where: { $0.isActive && !$0.isPrivate }) else {
-            throw MailTMError.notFound
+            throw MailTMError.noDomains
         }
         let password = String.generatePassword(of: 12, useUpperCase: true, useNumbers: true, useSpecialCharacters: true)
         let (account, token) = try await register(address: "\(String.generateUsername())@\(domain.domain)",

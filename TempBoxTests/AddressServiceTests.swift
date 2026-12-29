@@ -227,6 +227,17 @@ final class AddressServiceTests: XCTestCase {
         XCTAssertEqual(server.count("POST /accounts"), 1)
     }
 
+    func testRegisterRandom_noDomains_throwsWithoutCreatingAccount() async {
+        server.hasDomains = false
+        do {
+            _ = try await sut.registerRandom()
+            XCTFail("Expected noDomains")
+        } catch {
+            XCTAssertEqual(error as? MailTMError, .noDomains)
+        }
+        XCTAssertEqual(server.count("POST /accounts"), 0)
+    }
+
     // MARK: - updateAddress
 
     func testUpdateAddress_callsSave() {

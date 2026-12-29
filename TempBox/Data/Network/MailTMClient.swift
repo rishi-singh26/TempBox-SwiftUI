@@ -12,7 +12,7 @@
 import Foundation
 
 enum MailTMError: Error, LocalizedError, Sendable, Equatable {
-    case unauthorized, notFound, rateLimited, unprocessable(String), http(Int), invalidResponse
+    case unauthorized, notFound, rateLimited, unprocessable(String), http(Int), invalidResponse, noDomains
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +22,7 @@ enum MailTMError: Error, LocalizedError, Sendable, Equatable {
         case .unprocessable:   "This address is already in use, you can login to this address."
         case .http(let code):  (500...599).contains(code) ? "Server error" : "HTTP Error \(code)"
         case .invalidResponse: "Invalid response from server"
+        case .noDomains:       "mail.tm has no domains available right now, so new addresses can't be created."
         }
     }
 }
