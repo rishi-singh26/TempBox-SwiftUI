@@ -106,6 +106,7 @@ struct QuickAddressView: View {
     private func createAddress() async {
         guard quickAddressesFolder != nil else { return }
         
+        addressError = nil
         isLoading = true
         defer { isLoading = false }
         

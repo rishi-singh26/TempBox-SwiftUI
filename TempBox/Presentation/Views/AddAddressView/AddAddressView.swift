@@ -39,6 +39,13 @@ struct AddAddressView: View {
     private func IOSAddAddressForm(_ accentColor: Color) -> some View {
         NavigationView {
             Form {
+                if let message = controller.domainBannerMessage {
+                    Section {
+                        DomainsBannerBuilder(message)
+                    }
+                    .listRowBackground(Color.yellow.opacity(0.2))
+                }
+                
                 Section(footer: Text("Address name appears on the addresses list screen.")) {
                     TextField("Address name (Optional)", text: $controller.addressName)
                 }
@@ -71,6 +78,7 @@ struct AddAddressView: View {
                             }
                         }
                         .tint(accentColor)
+                        .disabled(!controller.canSubmit)
                     }
                 }
                 ToolbarItem(placement: .principal) {
@@ -95,9 +103,7 @@ struct AddAddressView: View {
         Group {
             Section {
                 Picker(selection: $controller.selectedDomain) {
-                    ForEach(controller.domains, id: \.self) { domain in
-                        Text(domain.domain)
-                    }
+                    DomainOptions()
                 } label: {
                     TextField("Address", text: $controller.address)
                         .autocapitalization(.none)
@@ -178,6 +184,12 @@ struct AddAddressView: View {
                 .frame(maxWidth: 200)
             }
             .padding()
+            if let message = controller.domainBannerMessage {
+                DomainsBannerBuilder(message)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.yellow.opacity(0.2)))
+                    .padding(.horizontal)
+            }
             ScrollView {
                 MacCustomSection(footer: "Address name appears in the sidebar.") {
                     HStack {
@@ -238,6 +250,7 @@ struct AddAddressView: View {
                             .font(.headline)
                     }
                     .help("Submit form")
+                    .disabled(!controller.canSubmit)
                 }
             }
         }
@@ -269,9 +282,7 @@ struct AddAddressView: View {
                     .frame(width: 100, alignment: .leading)
                 Spacer()
                 Picker("", selection: $controller.selectedDomain) {
-                    ForEach(controller.domains, id: \.self) { domain in
-                        Text(domain.domain)
-                    }
+                    DomainOptions()
                 }
             }
             
@@ -313,6 +324,27 @@ struct AddAddressView: View {
         }
     }
 #endif
+    
+    @ViewBuilder
+    private func DomainOptions() -> some View {
+        if controller.domains.isEmpty {
+            // The selection needs a matching row, or the picker is blank.
+            Text(controller.domainsError == nil ? "Loading…" : "Unavailable")
+                .tag(controller.selectedDomain)
+        } else {
+            ForEach(controller.domains, id: \.self) { domain in
+                Text(domain.domain)
+            }
+        }
+    }
+    
+    private func DomainsBannerBuilder(_ message: String) -> some View {
+        DomainsBanner(message: message, isRetrying: controller.isLoadingDomains) {
+            Task {
+                await controller.loadDomains(using: addressStore)
+            }
+        }
+    }
     
     private func handleSubmit() async {
         if controller.selectedAuthMode == .create {
@@ -378,5 +410,31 @@ struct AddAddressView: View {
             return false
         }
         return true
+    }
+}
+
+/// Explains why a new address can't be created, with a way to try again.
+private struct DomainsBanner: View {
+    let message: String
+    let isRetrying: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.title2)
+                .foregroundStyle(.yellow)
+            Text(message)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if isRetrying {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                // Borderless, so a tap elsewhere in the list row does not retry.
+                Button("Retry", action: retry)
+                    .buttonStyle(.borderless)
+            }
+        }
     }
 }

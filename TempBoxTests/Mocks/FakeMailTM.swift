@@ -17,6 +17,7 @@ final class FakeMailTM: @unchecked Sendable {
     private var _statusOverride: ((String, URLRequest) -> Int?)?
     private var _delay: TimeInterval = 0
     private var _token = "tok"
+    private var _hasDomains = true
 
     var messageIds: [String] {
         get { lock.withLock { _messageIds } }
@@ -32,6 +33,11 @@ final class FakeMailTM: @unchecked Sendable {
     var delay: TimeInterval {
         get { lock.withLock { _delay } }
         set { lock.withLock { _delay = newValue } }
+    }
+    /// False makes GET /domains return an empty list.
+    var hasDomains: Bool {
+        get { lock.withLock { _hasDomains } }
+        set { lock.withLock { _hasDomains = newValue } }
     }
     var token: String {
         get { lock.withLock { _token } }
@@ -71,8 +77,9 @@ final class FakeMailTM: @unchecked Sendable {
         case ("GET", "accounts", 2), ("POST", "accounts", 1):
             body = Self.account("acct")
         case ("GET", "domains", 1):
-            body = ["hydra:member": [["id": "d1", "domain": "test.io", "isActive": true, "isPrivate": false]],
-                    "hydra:totalItems": 1]
+            let domains: [[String: Any]] = hasDomains
+                ? [["id": "d1", "domain": "test.io", "isActive": true, "isPrivate": false]] : []
+            body = ["hydra:member": domains, "hydra:totalItems": domains.count]
         default:
             status = 204
         }

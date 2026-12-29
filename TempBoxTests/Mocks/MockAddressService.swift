@@ -15,6 +15,7 @@ final class MockAddressService: AddressServiceProtocol {
     var loginAndSaveV1Result: (Bool, String) = (true, "Success")
     var loginAndSaveV2Result: (Bool, String) = (true, "Success")
     var loginAndRestoreResult: (Bool, String) = (true, "Success")
+    var fetchDomainsResult: Result<[DomainDTO], Error> = .success([])
 
     // MARK: - Call tracking
     var fetchAllCallCount = 0
@@ -32,7 +33,7 @@ final class MockAddressService: AddressServiceProtocol {
 
     // MARK: - Protocol
 
-    func fetchDomains() async throws -> [DomainDTO] { [] }
+    func fetchDomains() async throws -> [DomainDTO] { try fetchDomainsResult.get() }
     func signIn(address: String, password: String) async throws -> (AccountDTO, String) { throw MailTMError.unauthorized }
     func register(address: String, password: String) async throws -> (AccountDTO, String) { throw MailTMError.unauthorized }
     func registerRandom() async throws -> (AccountDTO, String, password: String) { throw MailTMError.unauthorized }
